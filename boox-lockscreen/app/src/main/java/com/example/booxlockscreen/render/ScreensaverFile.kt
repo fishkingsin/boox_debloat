@@ -12,28 +12,31 @@ import java.nio.file.StandardCopyOption
 
 object ScreensaverFile {
     const val FILE_NAME = "custom_lock.png"
+    private val writeLock = Any()
 
     fun target(root: File = Environment.getExternalStorageDirectory()): File =
         File(File(root, "Pictures"), FILE_NAME)
 
     fun writeAtomically(target: File, write: (OutputStream) -> Unit) {
-        val tmp = File(target.parentFile, ".${target.name}.tmp")
-        try {
-            target.parentFile?.mkdirs()
-            FileOutputStream(tmp).use { out ->
-                write(out)
-                out.fd.sync()
-            }
+        synchronized(writeLock) {
+            val tmp = File(target.parentFile, ".${target.name}.tmp")
             try {
-                Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-            } catch (e: AtomicMoveNotSupportedException) {
-                if (!tmp.renameTo(target)) {
-                    throw IOException("move failed")
+                target.parentFile?.mkdirs()
+                FileOutputStream(tmp).use { out ->
+                    write(out)
+                    out.fd.sync()
                 }
+                try {
+                    Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+                } catch (e: AtomicMoveNotSupportedException) {
+                    if (!tmp.renameTo(target)) {
+                        throw IOException("move failed")
+                    }
+                }
+            } catch (t: Throwable) {
+                tmp.delete()
+                throw t
             }
-        } catch (e: IOException) {
-            tmp.delete()
-            throw e
         }
     }
 

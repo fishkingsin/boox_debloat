@@ -4,7 +4,7 @@ BOOX Lock Dashboard renders a 1264 by 1680 monochrome PNG to `/storage/emulated/
 
 ## What the card shows
 
-The card draws black text and solid black rules on a white background for E-Ink. Each render writes four blocks from top to bottom:
+The card draws black primary text and rules alongside dark gray (`#444444`) secondary labels and middle rule on a white E-Ink background. Each render writes four blocks from top to bottom:
 
 - Date header with the current day and date.
 - Weather line with temperature, sky condition, and feels-like temperature from Open-Meteo, or `Weather offline` when no forecast is cached.
@@ -16,7 +16,7 @@ The card draws black text and solid black rules on a white background for E-Ink.
 Four triggers regenerate `/storage/emulated/0/Pictures/custom_lock.png`:
 
 - **Manual refresh.** Tap **Refresh now** in **BOOX Lock Dashboard**. If Wi-Fi is active, the app fetches fresh Open-Meteo weather first, writes the PNG, and updates the preview.
-- **Quick Settings tile.** Tap **Lock card refresh** in the notification shade. The app renders locally first with cached weather. If Wi-Fi is active and the cache is at least two hours old, the app queues a one-time weather worker.
+- **Quick Settings tile.** Tap **Lock card refresh** in the notification shade. The app renders locally first with cached weather. If Wi-Fi is active and the cache is missing or at least two hours old, the app queues a one-time weather worker.
 - **KOReader patch.** The patch `2-boox-lockscreen.lua` sends an explicit `com.example.booxlockscreen.action.REFRESH` broadcast to `RefreshReceiver`. It sends on `ReaderUI.onFlushSettings` when at least 60 seconds have passed since the last send. Closing a book, suspending, and the flush gesture all call `onFlushSettings`. It also sends on `ReaderFooter.onPageUpdate` or `ReaderFooter.onPosUpdate` when at least 300 seconds have passed and `percent_finished` changed by at least 0.05. The receiver renders locally first and queues the same one-time weather worker when Wi-Fi is active and the cache is stale.
 - **Optional periodic refresh.** Turn on **Refresh every 6 hours on Wi-Fi** in **BOOX Lock Dashboard**. This switch is off by default. When enabled, it schedules the six-hour `WorkManager` job `boox-lockscreen-periodic`. That job respects Doze and requires a network connection.
 
@@ -76,7 +76,7 @@ The app defaults to latitude `22.4445` and longitude `114.0222` in Hong Kong. To
 
 ## Leaf 5 verification checklist
 
-All 37 host unit tests passed. Cold-start broadcast rendering, Quick Settings tile rendering, and Doze and JobScheduler standby checks also passed on a Sharp A201SH Android 12 dev phone, serial `356327480369708`.
+All 38 host unit tests passed. Cold-start broadcast rendering, Quick Settings tile rendering, and Doze and JobScheduler standby checks also passed on a Sharp A201SH Android 12 dev phone, serial `356327480369708`.
 
 The checks below require the BOOX Leaf 5, serial `ea9d290`, and remain open until that device is connected:
 
@@ -86,4 +86,4 @@ The checks below require the BOOX Leaf 5, serial `ea9d290`, and remain open unti
 4. **Sleep-screen decode check.** This open check confirms that BOOX `ImageDream` decodes the overwritten `custom_lock.png` on sleep instead of serving a cached image. Force-stop `com.example.booxlockscreen`. Send the broadcast with `adb -s ea9d290 shell am broadcast -n com.example.booxlockscreen/.refresh.RefreshReceiver -a com.example.booxlockscreen.action.REFRESH -f 32`. Put the Leaf 5 to sleep with `adb -s ea9d290 shell input keyevent 223`. Confirm the sleep screen shows the new `Updated HH:mm` time, or check `adb -s ea9d290 logcat -d | grep -E "decodeFile src|ScreensaverUtils"` for a `decodeFile src=` line after the render. Wake the device with `adb -s ea9d290 shell input keyevent 224`. If BOOX displays an older cached image, the output path needs a redesign before relying on in-place overwrites.
 5. **BOOX SystemUI tile support.** Add and click `com.example.booxlockscreen/.refresh.RefreshTile` with `cmd statusbar`. Confirm `rendered via tile` in `adb -s ea9d290 logcat -d -s BooxLock`. If BOOX SystemUI rejects third-party tiles, remove `RefreshTile.kt`, its manifest entry, and `tile_label`.
 6. **KOReader patch delivery.** Open a book in KOReader, turn about ten pages, and close the book. Inspect `adb -s ea9d290 logcat -d -s luajit-launcher BooxLock`. Expect `boox-lockscreen: patch loaded`, `boox-lockscreen: sent refresh broadcast`, and `rendered via broadcast`, with no `JNI DETECTED ERROR` and no `Error applying patch`.
-7. **Leaf 5 standby hygiene.** Confirm `adb -s ea9d290 shell dumpsys deviceidle whitelist | grep -c booxlockscreen` prints `0`. Confirm `dumpsys jobscheduler` lists no periodic job while the six-hour switch is off. Confirm `dumpsys activity services com.example.booxlockscreen` shows no foreground service.
+7. **Leaf 5 standby hygiene.** Confirm `adb -s ea9d290 shell dumpsys deviceidle whitelist | grep -c booxlockscreen` prints `0`. Confirm `dumpsys jobscheduler` lists no periodic job while the six-hour switch is off. Toggle **Refresh every 6 hours on Wi-Fi** on and confirm `boox-lockscreen-periodic` registers in `dumpsys jobscheduler`. Toggle it off and confirm the job cancels in `dumpsys jobscheduler`. Confirm `dumpsys activity services com.example.booxlockscreen` shows no foreground service.

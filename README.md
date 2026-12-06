@@ -243,7 +243,7 @@ adb push "/Users/james/Downloads/塵埃記.epub" /sdcard/Books/塵埃記.epub
 
 ## Lock screen dashboard
 
-The `boox-lockscreen/` subproject builds a sideloaded Android app and a KOReader patch that render today's date, Open-Meteo weather, reading progress, and battery level to `/storage/emulated/0/Pictures/custom_lock.png`. It updates on reading events or manual taps with zero standby wakeups, and [the BOOX Leaf 5 lock screen guide](boox-lockscreen/README.md) covers deployment, device setup, and verification.
+The `boox-lockscreen/` subproject builds a sideloaded Android app and a KOReader patch that render today's date, Open-Meteo weather, reading progress, and battery level to `/storage/emulated/0/Pictures/custom_lock.png`. The app updates on reading events or manual taps with zero standby wakeups, and [the BOOX Leaf 5 lock screen guide](boox-lockscreen/README.md) covers deployment, device setup, and verification.
 
 ---
 
