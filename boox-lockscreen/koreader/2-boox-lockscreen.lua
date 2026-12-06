@@ -45,15 +45,21 @@ local function send_broadcast()
             error("Intent(String) constructor not found")
         end
         local intent = env[0].NewObject(env, intent_class, ctor, action)
-        jni:callObjectMethod(intent, "setClassName",
+        local with_class = jni:callObjectMethod(intent, "setClassName",
             "(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;", pkg, cls)
-        jni:callObjectMethod(intent, "addFlags",
+        local with_flags = jni:callObjectMethod(intent, "addFlags",
             "(I)Landroid/content/Intent;", ffi.new("int32_t", FLAG_INCLUDE_STOPPED_PACKAGES))
         jni:callVoidMethod(android.app.activity.clazz, "sendBroadcast",
             "(Landroid/content/Intent;)V", intent)
         if has_java_exception(env) then
             env[0].ExceptionClear(env)
             logger.warn("boox-lockscreen: sendBroadcast raised a Java exception")
+        end
+        if with_flags ~= nil then
+            env[0].DeleteLocalRef(env, with_flags)
+        end
+        if with_class ~= nil then
+            env[0].DeleteLocalRef(env, with_class)
         end
         env[0].DeleteLocalRef(env, intent)
         env[0].DeleteLocalRef(env, cls)
