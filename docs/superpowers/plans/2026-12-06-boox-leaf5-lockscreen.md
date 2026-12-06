@@ -921,7 +921,7 @@ object BooxScreensaver {
 
 `writeAtomically` creates the parent directory, writes to the temp file, calls `FileOutputStream.fd.sync()`, closes it, then moves it with `Files.move(tmp, target, REPLACE_EXISTING, ATOMIC_MOVE)`. When the move is not atomic on this filesystem it falls back to `File.renameTo`. Any failure deletes the temp file and rethrows. The previous target is never opened for writing.
 
-`register` catches `SecurityException` and `ActivityNotFoundException` and returns false.
+`register` catches `SecurityException`, which `sendBroadcast` can throw, and returns false on it.
 
 - [ ] **Step 1: Write the failing tests in `ScreensaverFileTest.kt`**
 
