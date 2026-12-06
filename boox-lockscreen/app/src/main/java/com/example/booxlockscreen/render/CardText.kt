@@ -4,6 +4,7 @@ import com.example.booxlockscreen.data.BatteryState
 import com.example.booxlockscreen.data.CurrentWeather
 import com.example.booxlockscreen.data.ReadingProgress
 import com.example.booxlockscreen.data.Weather
+import com.example.booxlockscreen.data.WeatherSource
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -55,5 +56,24 @@ object CardText {
         battery.percent == null -> "Battery unknown"
         battery.charging -> "Battery ${battery.percent}%, charging"
         else -> "Battery ${battery.percent}%"
+    }
+
+    fun statusText(
+        renderedAt: Long,
+        weatherSource: WeatherSource,
+        bookTitle: String?,
+        locale: Locale = Locale.getDefault(),
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): String {
+        val updated = DateTimeFormatter.ofPattern("HH:mm", locale)
+            .withZone(zone)
+            .format(Instant.ofEpochMilli(renderedAt))
+        val weather = when (weatherSource) {
+            WeatherSource.FRESH -> "Weather fresh"
+            WeatherSource.CACHED -> "Weather cached"
+            WeatherSource.NONE -> "Weather offline"
+        }
+        val book = bookTitle?.takeIf { it.isNotBlank() }?.let { "Reading $it" } ?: "No book found"
+        return listOf("Updated $updated", weather, book).joinToString("  •  ")
     }
 }

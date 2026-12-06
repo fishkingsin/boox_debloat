@@ -3,6 +3,7 @@ package com.example.booxlockscreen.render
 import com.example.booxlockscreen.data.BatteryState
 import com.example.booxlockscreen.data.CurrentWeather
 import com.example.booxlockscreen.data.ReadingProgress
+import com.example.booxlockscreen.data.WeatherSource
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -45,5 +46,20 @@ class CardTextTest {
         assertEquals("Battery 84%", CardText.batteryLabel(BatteryState(84, charging = false)))
         assertEquals("Battery 84%, charging", CardText.batteryLabel(BatteryState(84, charging = true)))
         assertEquals("Battery unknown", CardText.batteryLabel(BatteryState(null, charging = false)))
+    }
+
+    @Test fun statusTextNamesWeatherSourceAndBook() {
+        assertEquals(
+            "Updated 09:05  •  Weather fresh  •  Reading 塵埃記",
+            CardText.statusText(instant, WeatherSource.FRESH, "塵埃記", Locale.US, ZoneId.of("UTC")),
+        )
+        assertEquals(
+            "Updated 09:05  •  Weather cached  •  Reading 塵埃記",
+            CardText.statusText(instant, WeatherSource.CACHED, "塵埃記", Locale.US, ZoneId.of("UTC")),
+        )
+        assertEquals(
+            "Updated 09:05  •  Weather offline  •  No book found",
+            CardText.statusText(instant, WeatherSource.NONE, null, Locale.US, ZoneId.of("UTC")),
+        )
     }
 }

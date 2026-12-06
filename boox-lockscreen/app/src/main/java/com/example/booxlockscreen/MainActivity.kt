@@ -1,15 +1,384 @@
 package com.example.booxlockscreen
 
 import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.graphics.Typeface
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.Environment
+import android.provider.Settings
+import android.text.InputType
+import android.util.Log
+import android.view.View
+import android.view.ViewGroup
+import android.widget.Button
+import android.widget.CompoundButton
+import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.TextView
+import android.widget.Toast
+import androidx.work.Constraints
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import com.example.booxlockscreen.refresh.DashboardGenerator
+import com.example.booxlockscreen.refresh.RenderWorker
+import com.example.booxlockscreen.refresh.Trigger
+import com.example.booxlockscreen.render.CardText
+import com.example.booxlockscreen.render.ScreensaverFile
+import com.example.booxlockscreen.screensaver.BooxScreensaver
+import java.io.File
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.concurrent.thread
 
 class MainActivity : Activity() {
+    private val prefs by lazy { applicationContext.getSharedPreferences(SETTINGS_PREFS, Context.MODE_PRIVATE) }
+    private val previewGeneration = AtomicLong(0L)
+
+    private lateinit var storageBannerView: TextView
+    private lateinit var grantStorageButton: Button
+    private lateinit var latitudeInput: EditText
+    private lateinit var longitudeInput: EditText
+    private lateinit var refreshButton: Button
+    private lateinit var registerButton: Button
+    private lateinit var periodicSwitch: Switch
+    private lateinit var statusView: TextView
+    private lateinit var previewView: ImageView
+
+    private val periodicListener = CompoundButton.OnCheckedChangeListener { _, isChecked ->
+        prefs.edit().putBoolean(KEY_PERIODIC_ENABLED, isChecked).apply()
+        val workManager = WorkManager.getInstance(applicationContext)
+        if (isChecked) {
+            val request = PeriodicWorkRequestBuilder<RenderWorker>(6, TimeUnit.HOURS)
+                .setConstraints(
+                    Constraints.Builder()
+                        .setRequiredNetworkType(NetworkType.CONNECTED)
+                        .build(),
+                )
+                .build()
+            workManager.enqueueUniquePeriodicWork(
+                DashboardGenerator.UNIQUE_PERIODIC,
+                ExistingPeriodicWorkPolicy.UPDATE,
+                request,
+            )
+        } else {
+            workManager.cancelUniqueWork(DashboardGenerator.UNIQUE_PERIODIC)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val textView = TextView(this)
-        textView.text = "BOOX Lock Dashboard"
-        textView.textSize = 24f
-        setContentView(textView)
+
+        val pad = dp(32)
+        val gap = dp(12)
+        val sectionGap = dp(16)
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.WHITE)
+            setPadding(pad, pad, pad, pad)
+        }
+
+        val titleView = TextView(this).apply {
+            text = getString(R.string.app_title)
+            textSize = 24f
+            setTypeface(Typeface.DEFAULT_BOLD)
+            setTextColor(Color.BLACK)
+        }
+        root.addView(titleView, fullWidthParams())
+
+        storageBannerView = TextView(this).apply {
+            text = getString(R.string.storage_banner)
+            textSize = 15f
+            setTextColor(Color.BLACK)
+        }
+        root.addView(storageBannerView, fullWidthParams(topMargin = sectionGap))
+
+        grantStorageButton = actionButton(R.string.grant_storage_access) {
+            openStorageAccessSettings()
+        }
+        root.addView(grantStorageButton, fullWidthParams(topMargin = dp(8)))
+
+        latitudeInput = coordinateInput(
+            hintRes = R.string.latitude_hint,
+            initial = prefs.getString(KEY_LATITUDE, DEFAULT_LATITUDE) ?: DEFAULT_LATITUDE,
+        )
+        root.addView(latitudeInput, fullWidthParams(topMargin = sectionGap))
+
+        longitudeInput = coordinateInput(
+            hintRes = R.string.longitude_hint,
+            initial = prefs.getString(KEY_LONGITUDE, DEFAULT_LONGITUDE) ?: DEFAULT_LONGITUDE,
+        )
+        root.addView(longitudeInput, fullWidthParams(topMargin = dp(8)))
+
+        val saveLocationButton = actionButton(R.string.save_location) {
+            saveLocation()
+        }
+        root.addView(saveLocationButton, fullWidthParams(topMargin = dp(8)))
+
+        refreshButton = actionButton(R.string.refresh_now) {
+            refreshNow()
+        }
+        root.addView(refreshButton, fullWidthParams(topMargin = sectionGap))
+
+        registerButton = actionButton(R.string.set_boox_screensaver) {
+            registerScreensaver()
+        }
+        root.addView(registerButton, fullWidthParams(topMargin = gap))
+
+        periodicSwitch = Switch(this).apply {
+            text = getString(R.string.periodic_refresh_label)
+            textSize = 16f
+            setTextColor(Color.BLACK)
+        }
+        root.addView(periodicSwitch, fullWidthParams(topMargin = sectionGap))
+
+        statusView = TextView(this).apply {
+            textSize = 15f
+            setTextColor(Color.BLACK)
+        }
+        root.addView(statusView, fullWidthParams(topMargin = sectionGap))
+
+        previewView = ImageView(this).apply {
+            adjustViewBounds = true
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            contentDescription = getString(R.string.preview_description)
+            visibility = View.GONE
+        }
+        root.addView(previewView, fullWidthParams(topMargin = sectionGap))
+
+        val scrollView = ScrollView(this).apply {
+            setBackgroundColor(Color.WHITE)
+            isFillViewport = true
+            addView(
+                root,
+                FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                ),
+            )
+        }
+        setContentView(scrollView)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val storageVisibility = if (hasStorageAccess()) View.GONE else View.VISIBLE
+        storageBannerView.visibility = storageVisibility
+        grantStorageButton.visibility = storageVisibility
+
+        periodicSwitch.setOnCheckedChangeListener(null)
+        periodicSwitch.isChecked = prefs.getBoolean(KEY_PERIODIC_ENABLED, false)
+        periodicSwitch.setOnCheckedChangeListener(periodicListener)
+
+        statusView.text = prefs.getString(KEY_LAST_STATUS, "")
+        loadPreviewAsync()
+    }
+
+    private fun hasStorageAccess(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.R || Environment.isExternalStorageManager()
+
+    private fun openStorageAccessSettings() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                Uri.parse("package:$packageName"),
+            )
+            startActivity(intent)
+        }
+    }
+
+    private fun saveLocation() {
+        val latitude = latitudeInput.text.toString().trim().toDoubleOrNull()?.takeIf { it.isFinite() }
+        val longitude = longitudeInput.text.toString().trim().toDoubleOrNull()?.takeIf { it.isFinite() }
+        if (latitude == null || longitude == null) {
+            showToast(getString(R.string.invalid_coordinates))
+            return
+        }
+        prefs.edit()
+            .putString(KEY_LATITUDE, latitude.toString())
+            .putString(KEY_LONGITUDE, longitude.toString())
+            .apply()
+        showToast(getString(R.string.location_saved))
+    }
+
+    private fun refreshNow() {
+        if (!hasStorageAccess()) {
+            showToast(getString(R.string.grant_storage_first))
+            return
+        }
+        refreshButton.isEnabled = false
+        val appContext = applicationContext
+        val generation = previewGeneration.incrementAndGet()
+        thread(name = "boox-lock-manual") {
+            try {
+                val result = DashboardGenerator(appContext).generate(Trigger.MANUAL, fetchWeather = true)
+                val status = CardText.statusText(result.renderedAt, result.weatherSource, result.bookTitle)
+                prefs.edit().putString(KEY_LAST_STATUS, status).apply()
+                val preview = decodePreview(result.file)
+                onUiAlive {
+                    statusView.text = status
+                    if (previewGeneration.get() == generation) {
+                        applyPreview(preview)
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(DashboardGenerator.TAG, "manual refresh failed", e)
+                onUiAlive {
+                    showToast(getString(R.string.refresh_failed))
+                }
+            } finally {
+                onUiAlive {
+                    refreshButton.isEnabled = true
+                }
+            }
+        }
+    }
+
+    private fun registerScreensaver() {
+        if (!hasStorageAccess()) {
+            showToast(getString(R.string.grant_storage_first))
+            return
+        }
+        registerButton.isEnabled = false
+        val appContext = applicationContext
+        val refusedMessage = appContext.getString(R.string.screensaver_refused)
+        val registeredMessage = appContext.getString(R.string.screensaver_registered)
+        thread(name = "boox-lock-register") {
+            try {
+                val target = ScreensaverFile.target()
+                var renderedStatus: String? = null
+                var preview: Bitmap? = null
+                var generation: Long? = null
+                if (!target.exists()) {
+                    generation = previewGeneration.incrementAndGet()
+                    val result = DashboardGenerator(appContext).generate(Trigger.MANUAL, fetchWeather = true)
+                    renderedStatus = CardText.statusText(result.renderedAt, result.weatherSource, result.bookTitle)
+                    prefs.edit().putString(KEY_LAST_STATUS, renderedStatus).apply()
+                    preview = decodePreview(result.file)
+                }
+                val registered = BooxScreensaver.register(appContext, target)
+                if (!registered) {
+                    prefs.edit().putString(KEY_LAST_STATUS, refusedMessage).apply()
+                }
+                onUiAlive {
+                    if (preview != null && generation != null && previewGeneration.get() == generation) {
+                        applyPreview(preview)
+                    }
+                    if (registered) {
+                        if (renderedStatus != null) {
+                            statusView.text = renderedStatus
+                        }
+                        showToast(registeredMessage)
+                    } else {
+                        statusView.text = refusedMessage
+                        showToast(refusedMessage)
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(DashboardGenerator.TAG, "screensaver registration failed", e)
+                onUiAlive {
+                    showToast(getString(R.string.refresh_failed))
+                }
+            } finally {
+                onUiAlive {
+                    registerButton.isEnabled = true
+                }
+            }
+        }
+    }
+
+    private fun loadPreviewAsync() {
+        val generation = previewGeneration.incrementAndGet()
+        if (!hasStorageAccess()) {
+            applyPreview(null)
+            return
+        }
+        thread(name = "boox-lock-preview") {
+            val preview = decodePreview(ScreensaverFile.target())
+            onUiAlive {
+                if (previewGeneration.get() == generation) {
+                    applyPreview(preview)
+                }
+            }
+        }
+    }
+
+    private fun decodePreview(file: File): Bitmap? {
+        if (!file.isFile) return null
+        val options = BitmapFactory.Options().apply {
+            inSampleSize = 2
+        }
+        return BitmapFactory.decodeFile(file.absolutePath, options)
+    }
+
+    private fun applyPreview(bitmap: Bitmap?) {
+        if (bitmap != null) {
+            previewView.setImageBitmap(bitmap)
+            previewView.visibility = View.VISIBLE
+        } else {
+            previewView.setImageDrawable(null)
+            previewView.visibility = View.GONE
+        }
+    }
+
+    private fun coordinateInput(hintRes: Int, initial: String): EditText = EditText(this).apply {
+        hint = getString(hintRes)
+        setText(initial)
+        setTextColor(Color.BLACK)
+        setHintTextColor(HINT_GRAY)
+        inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL or InputType.TYPE_NUMBER_FLAG_SIGNED
+        isSingleLine = true
+    }
+
+    private fun actionButton(labelRes: Int, onClick: () -> Unit): Button = Button(this).apply {
+        text = getString(labelRes)
+        isAllCaps = false
+        setTextColor(Color.BLACK)
+        setOnClickListener { onClick() }
+    }
+
+    private fun fullWidthParams(topMargin: Int = 0): LinearLayout.LayoutParams =
+        LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+        ).apply {
+            this.topMargin = topMargin
+        }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun showToast(message: String) {
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+    }
+
+    private inline fun onUiAlive(crossinline block: () -> Unit) {
+        runOnUiThread {
+            if (!isDestroyed && !isFinishing) {
+                block()
+            }
+        }
+    }
+
+    companion object {
+        private const val SETTINGS_PREFS = "settings"
+        private const val KEY_LATITUDE = "latitude"
+        private const val KEY_LONGITUDE = "longitude"
+        private const val KEY_PERIODIC_ENABLED = "periodic_enabled"
+        private const val KEY_LAST_STATUS = "last_status"
+        private const val DEFAULT_LATITUDE = "22.4445"
+        private const val DEFAULT_LONGITUDE = "114.0222"
+        private const val HINT_GRAY = 0xFF555555.toInt()
     }
 }
