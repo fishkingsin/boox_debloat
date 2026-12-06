@@ -21,6 +21,14 @@ class CardTextTest {
         assertEquals("09:05", CardText.time(instant, ZoneId.of("UTC")))
     }
 
+    @Test fun weatherHeadingAppendsLocationLabelWhenPresent() {
+        assertEquals("WEATHER", CardText.weatherHeading(null))
+        assertEquals("WEATHER", CardText.weatherHeading(""))
+        assertEquals("WEATHER", CardText.weatherHeading("   "))
+        assertEquals("WEATHER  •  Tokyo, Japan", CardText.weatherHeading("Tokyo, Japan"))
+        assertEquals("WEATHER  •  Hong Kong (Yuen Long)", CardText.weatherHeading("  Hong Kong (Yuen Long)  "))
+    }
+
     @Test fun weatherSummaryRoundsAndJoinsWithTheBullet() {
         assertEquals("20°C  •  Overcast", CardText.weatherSummary(weather))
     }

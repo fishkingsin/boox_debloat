@@ -2,7 +2,6 @@ package com.example.booxlockscreen.data
 
 import android.content.Context
 import android.database.Cursor
-import android.database.sqlite.SQLiteException
 import android.net.Uri
 import org.json.JSONException
 import org.json.JSONObject
@@ -68,11 +67,7 @@ object NeoReaderProgress {
             }
             null
         }
-    } catch (_: SecurityException) {
-        null
-    } catch (_: IllegalArgumentException) {
-        null
-    } catch (_: SQLiteException) {
+    } catch (_: RuntimeException) {
         null
     }
 

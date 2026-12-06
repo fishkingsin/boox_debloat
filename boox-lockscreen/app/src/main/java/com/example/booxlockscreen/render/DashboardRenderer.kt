@@ -58,9 +58,6 @@ private data class LayoutMetrics(
 )
 
 object DashboardRenderer {
-    const val WIDTH = 1264
-    const val HEIGHT = 1680
-
     private const val HEADER_RULE_HEIGHT = 4
     private const val MIDDLE_RULE_HEIGHT = 2
     private const val BAR_HEIGHT = 28
@@ -159,8 +156,15 @@ object DashboardRenderer {
         metrics: LayoutMetrics,
         theme: CardTheme,
     ) {
-        val label = textPaint(theme.secondary, SECTION_LABEL_SIZE, sansBold)
-        canvas.drawText("WEATHER", metrics.margin.toFloat(), metrics.weatherLabelBaseline.toFloat(), label)
+        val labelPaint = TextPaint(textPaint(theme.secondary, SECTION_LABEL_SIZE, sansBold))
+        val contentWidth = (metrics.width - 2 * metrics.margin).toFloat()
+        val heading = TextUtils.ellipsize(
+            CardText.weatherHeading(data.locationLabel),
+            labelPaint,
+            contentWidth,
+            TextUtils.TruncateAt.END,
+        ).toString()
+        canvas.drawText(heading, metrics.margin.toFloat(), metrics.weatherLabelBaseline.toFloat(), labelPaint)
 
         val weather = data.weather
         val summary = weather?.let { CardText.weatherSummary(it) } ?: "Weather offline"

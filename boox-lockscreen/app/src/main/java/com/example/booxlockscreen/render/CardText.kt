@@ -17,9 +17,15 @@ data class DashboardData(
     val weather: CurrentWeather?,
     val reading: ReadingProgress?,
     val battery: BatteryState,
+    val locationLabel: String? = null,
 )
 
 object CardText {
+    fun weatherHeading(locationLabel: String?): String {
+        val trimmed = locationLabel?.trim()?.takeIf { it.isNotEmpty() } ?: return "WEATHER"
+        return "WEATHER  •  $trimmed"
+    }
+
     fun dateHeader(renderedAt: Long, locale: Locale = Locale.getDefault(), zone: ZoneId = ZoneId.systemDefault()): String =
         DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL)
             .withLocale(locale)

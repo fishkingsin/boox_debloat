@@ -16,6 +16,8 @@ import android.text.InputType
 import android.util.Log
 import android.view.View
 import android.view.ViewGroup
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.CompoundButton
 import android.widget.EditText
@@ -25,6 +27,7 @@ import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.RadioGroup
 import android.widget.ScrollView
+import android.widget.Spinner
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
@@ -33,7 +36,11 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import com.example.booxlockscreen.data.NetworkLocationClient
 import com.example.booxlockscreen.data.ReaderSource
+import com.example.booxlockscreen.data.RegionPreset
+import com.example.booxlockscreen.data.RegionPresets
+import com.example.booxlockscreen.data.WeatherCache
 import com.example.booxlockscreen.refresh.DashboardGenerator
 import com.example.booxlockscreen.refresh.RenderWorker
 import com.example.booxlockscreen.refresh.Trigger
@@ -41,6 +48,7 @@ import com.example.booxlockscreen.render.CardText
 import com.example.booxlockscreen.render.ScreensaverFile
 import com.example.booxlockscreen.screensaver.BooxScreensaver
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
@@ -55,6 +63,8 @@ class MainActivity : Activity() {
 
     private lateinit var storageBannerView: TextView
     private lateinit var grantStorageButton: Button
+    private lateinit var regionSpinner: Spinner
+    private lateinit var detectLocationButton: Button
     private lateinit var latitudeInput: EditText
     private lateinit var longitudeInput: EditText
     private lateinit var refreshButton: Button
@@ -67,6 +77,20 @@ class MainActivity : Activity() {
     private lateinit var periodicSwitch: Switch
     private lateinit var statusView: TextView
     private lateinit var previewView: ImageView
+
+    private var restoringRegion = false
+    private var lastSyncedRegionPosition = -1
+
+    private val regionSelectedListener = object : AdapterView.OnItemSelectedListener {
+        override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+            if (restoringRegion || position == lastSyncedRegionPosition) return
+            lastSyncedRegionPosition = position
+            val preset = RegionPresets.all.getOrNull(position) ?: return
+            selectRegionPreset(preset)
+        }
+
+        override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+    }
 
     private val readerSourceListener = RadioGroup.OnCheckedChangeListener { _, checkedId ->
         val source = when (checkedId) {
@@ -141,11 +165,29 @@ class MainActivity : Activity() {
         }
         root.addView(grantStorageButton, fullWidthParams(topMargin = dp(8)))
 
+        val regionLabel = TextView(this).apply {
+            text = getString(R.string.region_label)
+            textSize = 16f
+            setTextColor(Color.BLACK)
+        }
+        root.addView(regionLabel, fullWidthParams(topMargin = sectionGap))
+
+        val regionItems = RegionPresets.all.map { it.label } + getString(R.string.region_custom)
+        regionSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, regionItems)
+        }
+        root.addView(regionSpinner, fullWidthParams(topMargin = dp(4)))
+
+        detectLocationButton = actionButton(R.string.detect_location_button) {
+            detectLocation()
+        }
+        root.addView(detectLocationButton, fullWidthParams(topMargin = dp(8)))
+
         latitudeInput = coordinateInput(
             hintRes = R.string.latitude_hint,
             initial = prefs.getString(DashboardGenerator.KEY_LATITUDE, DEFAULT_LATITUDE) ?: DEFAULT_LATITUDE,
         )
-        root.addView(latitudeInput, fullWidthParams(topMargin = sectionGap))
+        root.addView(latitudeInput, fullWidthParams(topMargin = dp(8)))
 
         longitudeInput = coordinateInput(
             hintRes = R.string.longitude_hint,
@@ -157,6 +199,9 @@ class MainActivity : Activity() {
             saveLocation()
         }
         root.addView(saveLocationButton, fullWidthParams(topMargin = dp(8)))
+
+        syncRegionSpinner(savedLatitude(), savedLongitude())
+        regionSpinner.onItemSelectedListener = regionSelectedListener
 
         refreshButton = actionButton(R.string.refresh_now) {
             refreshNow()
@@ -234,6 +279,8 @@ class MainActivity : Activity() {
         storageBannerView.visibility = storageVisibility
         grantStorageButton.visibility = storageVisibility
 
+        syncRegionSpinner(savedLatitude(), savedLongitude())
+
         readerSourceGroup.setOnCheckedChangeListener(null)
         val source = ReaderSource.fromPref(prefs.getString(DashboardGenerator.KEY_READER_SOURCE, null))
         readerSourceGroup.check(
@@ -275,26 +322,125 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun savedLatitude(): Double =
+        prefs.getString(DashboardGenerator.KEY_LATITUDE, DEFAULT_LATITUDE)
+            ?.toDoubleOrNull()
+            ?.takeIf { it.isFinite() }
+            ?: DEFAULT_LATITUDE.toDouble()
+
+    private fun savedLongitude(): Double =
+        prefs.getString(DashboardGenerator.KEY_LONGITUDE, DEFAULT_LONGITUDE)
+            ?.toDoubleOrNull()
+            ?.takeIf { it.isFinite() }
+            ?: DEFAULT_LONGITUDE.toDouble()
+
+    private fun syncRegionSpinner(latitude: Double, longitude: Double) {
+        val matched = RegionPresets.findMatching(latitude, longitude)
+        val targetPosition = matched?.let { RegionPresets.all.indexOf(it) } ?: RegionPresets.all.size
+        restoringRegion = true
+        lastSyncedRegionPosition = targetPosition
+        regionSpinner.setSelection(targetPosition, false)
+        restoringRegion = false
+    }
+
+    private fun selectRegionPreset(preset: RegionPreset) {
+        latitudeInput.setText(preset.latitude.toString())
+        longitudeInput.setText(preset.longitude.toString())
+        prefs.edit()
+            .putString(DashboardGenerator.KEY_LATITUDE, preset.latitude.toString())
+            .putString(DashboardGenerator.KEY_LONGITUDE, preset.longitude.toString())
+            .putString(DashboardGenerator.KEY_LOCATION_LABEL, preset.label)
+            .apply()
+        WeatherCache(applicationContext).clear()
+        if (hasStorageAccess()) {
+            renderInBackground(fetchWeather = true)
+        }
+    }
+
+    private fun detectLocation() {
+        detectLocationButton.isEnabled = false
+        val appContext = applicationContext
+        thread(name = "boox-lock-detect") {
+            try {
+                val detected = try {
+                    NetworkLocationClient().detect()
+                } catch (e: IOException) {
+                    Log.w(DashboardGenerator.TAG, "network location detection failed", e)
+                    onUiAlive {
+                        showToast(getString(R.string.detect_location_failed))
+                    }
+                    return@thread
+                }
+                prefs.edit()
+                    .putString(DashboardGenerator.KEY_LATITUDE, detected.latitude.toString())
+                    .putString(DashboardGenerator.KEY_LONGITUDE, detected.longitude.toString())
+                    .putString(DashboardGenerator.KEY_LOCATION_LABEL, detected.label)
+                    .apply()
+                WeatherCache(appContext).clear()
+                onUiAlive {
+                    latitudeInput.setText(detected.latitude.toString())
+                    longitudeInput.setText(detected.longitude.toString())
+                    syncRegionSpinner(detected.latitude, detected.longitude)
+                    showToast(getString(R.string.location_detected, detected.label))
+                }
+                if (hasStorageAccess()) {
+                    val generation = previewGeneration.incrementAndGet()
+                    try {
+                        val result = DashboardGenerator(appContext).generate(Trigger.MANUAL, fetchWeather = true)
+                        val status = CardText.statusText(result.renderedAt, result.weatherSource, result.bookTitle)
+                        prefs.edit().putString(KEY_LAST_STATUS, status).apply()
+                        val preview = decodePreview(result.file)
+                        onUiAlive {
+                            if (previewGeneration.get() == generation) {
+                                statusView.text = status
+                                applyPreview(preview)
+                            }
+                        }
+                    } catch (e: Exception) {
+                        Log.w(DashboardGenerator.TAG, "refresh after detect failed", e)
+                        onUiAlive {
+                            showToast(getString(R.string.refresh_failed))
+                        }
+                    }
+                }
+            } finally {
+                onUiAlive {
+                    detectLocationButton.isEnabled = true
+                }
+            }
+        }
+    }
+
     private fun saveLocation() {
-        val latitude = latitudeInput.text.toString().trim().toDoubleOrNull()?.takeIf { it.isFinite() }
-        val longitude = longitudeInput.text.toString().trim().toDoubleOrNull()?.takeIf { it.isFinite() }
+        val latitude = latitudeInput.text.toString().trim().toDoubleOrNull()
+            ?.takeIf { it.isFinite() && it in -90.0..90.0 }
+        val longitude = longitudeInput.text.toString().trim().toDoubleOrNull()
+            ?.takeIf { it.isFinite() && it in -180.0..180.0 }
         if (latitude == null || longitude == null) {
             showToast(getString(R.string.invalid_coordinates))
             return
         }
+        val matchedLabel = RegionPresets.findMatching(latitude, longitude)?.label.orEmpty()
         prefs.edit()
             .putString(DashboardGenerator.KEY_LATITUDE, latitude.toString())
             .putString(DashboardGenerator.KEY_LONGITUDE, longitude.toString())
+            .putString(DashboardGenerator.KEY_LOCATION_LABEL, matchedLabel)
             .apply()
+        WeatherCache(applicationContext).clear()
+        syncRegionSpinner(latitude, longitude)
         showToast(getString(R.string.location_saved))
     }
 
     private fun rerenderLocal() {
+        renderInBackground(fetchWeather = false)
+    }
+
+    private fun renderInBackground(fetchWeather: Boolean) {
         val appContext = applicationContext
         val generation = previewGeneration.incrementAndGet()
         localRenderExecutor.execute {
             try {
-                val result = DashboardGenerator(appContext).generate(Trigger.MANUAL, fetchWeather = false)
+                val result = DashboardGenerator(appContext).generate(Trigger.MANUAL, fetchWeather = fetchWeather)
                 val status = CardText.statusText(result.renderedAt, result.weatherSource, result.bookTitle)
                 prefs.edit().putString(KEY_LAST_STATUS, status).apply()
                 val preview = decodePreview(result.file)
@@ -305,7 +451,7 @@ class MainActivity : Activity() {
                     }
                 }
             } catch (e: Exception) {
-                Log.w(DashboardGenerator.TAG, "local rerender failed", e)
+                Log.w(DashboardGenerator.TAG, "background render failed", e)
                 onUiAlive {
                     showToast(getString(R.string.refresh_failed))
                 }

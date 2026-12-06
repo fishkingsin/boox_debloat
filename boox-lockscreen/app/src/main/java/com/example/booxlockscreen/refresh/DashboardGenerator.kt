@@ -1,6 +1,7 @@
 package com.example.booxlockscreen.refresh
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.hardware.display.DisplayManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -22,6 +23,7 @@ import com.example.booxlockscreen.data.NeoReaderProgress
 import com.example.booxlockscreen.data.ReaderSource
 import com.example.booxlockscreen.data.ReadingProgress
 import com.example.booxlockscreen.data.ReadingProgressResolver
+import com.example.booxlockscreen.data.RegionPresets
 import com.example.booxlockscreen.data.Weather
 import com.example.booxlockscreen.data.WeatherCache
 import com.example.booxlockscreen.data.WeatherClient
@@ -58,13 +60,18 @@ class DashboardGenerator(context: Context) {
         val theme = CardTheme.fromBlackMode(prefs.getBoolean(KEY_BLACK_MODE, false))
         val orientation = currentOrientation()
         val reading = resolveReading(readerSource)
+        val (latitude, longitude) = coordinates(prefs)
+        val locationLabel = if (prefs.contains(KEY_LOCATION_LABEL)) {
+            prefs.getString(KEY_LOCATION_LABEL, null)?.trim()?.takeIf { it.isNotEmpty() }
+        } else {
+            RegionPresets.findMatching(latitude, longitude)?.label
+        }
 
         val cache = WeatherCache(appContext)
         var weather = cache.get()
         var weatherSource = if (weather != null) WeatherSource.CACHED else WeatherSource.NONE
 
         if (fetchWeather && isWifiActive()) {
-            val (latitude, longitude) = coordinates()
             try {
                 val fresh = WeatherClient().fetch(latitude, longitude)
                 cache.put(fresh)
@@ -76,7 +83,7 @@ class DashboardGenerator(context: Context) {
         }
 
         val renderedAt = System.currentTimeMillis()
-        val data = DashboardData(renderedAt, weather, reading, Battery.read(appContext))
+        val data = DashboardData(renderedAt, weather, reading, Battery.read(appContext), locationLabel)
         val bitmap = DashboardRenderer.render(data, orientation, theme)
         val file = try {
             ScreensaverFile.write(bitmap)
@@ -140,8 +147,7 @@ class DashboardGenerator(context: Context) {
         return capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
     }
 
-    private fun coordinates(): Pair<Double, Double> {
-        val prefs = appContext.getSharedPreferences(SETTINGS_PREFS, Context.MODE_PRIVATE)
+    private fun coordinates(prefs: SharedPreferences): Pair<Double, Double> {
         val latitude = prefs.getString(KEY_LATITUDE, null)
             ?.toDoubleOrNull()
             ?.takeIf { it.isFinite() }
@@ -161,6 +167,7 @@ class DashboardGenerator(context: Context) {
         const val SETTINGS_PREFS = "settings"
         const val KEY_LATITUDE = "latitude"
         const val KEY_LONGITUDE = "longitude"
+        const val KEY_LOCATION_LABEL = "location_label"
         const val KEY_READER_SOURCE = "reader_source"
         const val KEY_BLACK_MODE = "black_mode"
         private const val DEFAULT_LATITUDE = 22.4445

@@ -4,6 +4,9 @@
     <string name="app_title">BOOX Lock Dashboard</string>
     <string name="storage_banner">Storage access is required to read KOReader progress and write the screensaver.</string>
     <string name="grant_storage_access">Grant storage access</string>
+    <string name="region_label">Region</string>
+    <string name="region_custom">Custom</string>
+    <string name="detect_location_button">Detect via network</string>
     <string name="latitude_hint">Latitude</string>
     <string name="longitude_hint">Longitude</string>
     <string name="save_location">Save location</string>
@@ -15,8 +18,10 @@
     <string name="reader_koreader">KOReader</string>
     <string name="reader_auto">Auto</string>
     <string name="black_mode_label">Black mode</string>
-    <string name="invalid_coordinates">Enter numbers for latitude and longitude</string>
+    <string name="invalid_coordinates">Enter valid latitude (-90 to 90) and longitude (-180 to 180)</string>
     <string name="location_saved">Location saved</string>
+    <string name="location_detected">Location set to %1$s</string>
+    <string name="detect_location_failed">Could not detect location over network</string>
     <string name="screensaver_registered">BOOX screensaver set to custom_lock.png</string>
     <string name="screensaver_refused">BOOX refused the broadcast. Select Pictures/custom_lock.png in BOOX Screensaver settings.</string>
     <string name="grant_storage_first">Grant storage access first</string>

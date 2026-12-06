@@ -110,4 +110,14 @@ class WeatherCache(context: Context) {
         }
         editor.apply()
     }
+
+    fun clear() {
+        prefs.edit()
+            .remove("temperature_c")
+            .remove("feels_like_c")
+            .remove("condition")
+            .remove("is_day")
+            .remove("fetched_at")
+            .apply()
+    }
 }
