@@ -609,10 +609,10 @@ class WeatherClient(private val urlFor: (Double, Double) -> String = Weather::ur
     fun fetch(latitude: Double, longitude: Double): CurrentWeather
 }
 
-/** Stores the raw Open-Meteo body and its fetch time in SharedPreferences "weather". */
+/** Stores the last fetched CurrentWeather fields in SharedPreferences "weather". */
 class WeatherCache(context: Context) {
     fun get(): CurrentWeather?
-    fun put(weather: CurrentWeather, body: String)
+    fun put(weather: CurrentWeather)
 }
 ```
 
@@ -991,6 +991,7 @@ git commit -m "feat(lockscreen): write the screensaver atomically and register i
 - Create: `app/src/main/java/com/example/booxlockscreen/refresh/DashboardGenerator.kt`
 - Create: `app/src/main/java/com/example/booxlockscreen/refresh/RefreshReceiver.kt`
 - Create: `app/src/main/java/com/example/booxlockscreen/refresh/RenderWorker.kt`
+- Modify: `app/src/main/java/com/example/booxlockscreen/data/Weather.kt` (simplify `WeatherCache.put` to take `CurrentWeather` directly)
 - Modify: `app/build.gradle.kts` (two runtime dependencies)
 - Modify: `app/src/main/AndroidManifest.xml` (two permissions, one receiver)
 
@@ -1035,7 +1036,7 @@ class DashboardGenerator(private val context: Context) {
 5. Build `DashboardData(System.currentTimeMillis(), weather, reading, Battery.read(context))`, render, call `ScreensaverFile.write`, and recycle the bitmap.
 6. Log at info: `rendered via <trigger> weather=<source> book=<title or none> in <ms> ms`.
 
-Settings live in `SharedPreferences("settings")` with keys `latitude` and `longitude`. A missing or non-finite value falls back to the Global Constraints defaults.
+Settings live in `SharedPreferences("settings")` with string keys `latitude` and `longitude` (parsed with `toDoubleOrNull()?.takeIf { it.isFinite() }`). A missing or non-finite value falls back to the Global Constraints defaults.
 
 `enqueueWeatherIfStale` enqueues `OneTimeWorkRequestBuilder<RenderWorker>()` constrained to `NetworkType.CONNECTED` with `ExistingWorkPolicy.KEEP` under `UNIQUE_WEATHER` when `Weather.needsFetch(cache.get()?.fetchedAt, now, wifiActive)` is true.
 
@@ -1168,7 +1169,7 @@ Behavior:
 
 - `onResume` refreshes the storage banner, the switch, the status, and the preview. It detaches the switch listener before restoring the checked state and re-attaches it after, so restoring never enqueues or cancels work.
 - **Grant storage access** starts `Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION` with data `package:<applicationId>`.
-- **Save location** stores both fields as doubles. A value that is not a finite number shows the toast `Enter numbers for latitude and longitude` and stores nothing.
+- **Save location** parses both fields as finite doubles and stores them as strings under `SharedPreferences("settings")` keys `latitude` and `longitude`. A value that is not a finite number shows the toast `Enter numbers for latitude and longitude` and stores nothing.
 - **Refresh now** runs `generate(Trigger.MANUAL, fetchWeather = wifiActive)` on a background thread, disables itself meanwhile, and updates the status and preview on the main thread.
 - **Set as BOOX screensaver** renders first when the PNG is missing, then calls `BooxScreensaver.register`. On true it shows `BOOX screensaver set to custom_lock.png`. On false it shows that toast and sets the status to `BOOX refused the broadcast. Select Pictures/custom_lock.png in BOOX Screensaver settings.`
 - The switch restores from `SharedPreferences("settings")` key `periodic_enabled`. A user tap stores the boolean, then enqueues `PeriodicWorkRequestBuilder<RenderWorker>(6, TimeUnit.HOURS)` constrained to `NetworkType.CONNECTED` under `UNIQUE_PERIODIC` with `ExistingPeriodicWorkPolicy.UPDATE`, or calls `cancelUniqueWork(UNIQUE_PERIODIC)`.
