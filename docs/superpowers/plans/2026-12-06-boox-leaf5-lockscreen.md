@@ -604,8 +604,8 @@ object Weather {
     fun condition(wmoCode: Int, isDay: Boolean): String
 }
 
-/** Synchronous HTTPS GET. Throws IOException on any failure. */
-class WeatherClient {
+/** Synchronous GET through HttpURLConnection. Throws IOException on any failure, including a non-200 response. */
+class WeatherClient(private val urlFor: (Double, Double) -> String = Weather::url) {
     fun fetch(latitude: Double, longitude: Double): CurrentWeather
 }
 
@@ -675,7 +675,42 @@ private val body = """
     assertTrue(url.contains("latitude=22.4445&longitude=114.0222"))
     assertTrue(url.contains("current=temperature_2m,apparent_temperature,weather_code,is_day"))
 }
+
+@Test fun fetchSendsTheCoordinatesAndReturnsTheParsedBlock() {
+    val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+    server.createContext("/v1/forecast") { exchange ->
+        val query = exchange.requestURI.rawQuery.orEmpty()
+        val bytes = if (query.contains("latitude=1.0&longitude=2.0")) body.toByteArray() else "{}".toByteArray()
+        exchange.sendResponseHeaders(200, bytes.size.toLong())
+        exchange.responseBody.use { it.write(bytes) }
+    }
+    server.start()
+    try {
+        val weather = WeatherClient { _, _ -> "http://127.0.0.1:${'$'}{server.address.port}/v1/forecast" }.fetch(1.0, 2.0)
+        assertEquals(19.6, weather.temperatureC, 0.0)
+        assertEquals("Overcast", weather.condition)
+    } finally {
+        server.stop(0)
+    }
+}
+
+@Test fun fetchThrowsOnANon200Response() {
+    val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+    server.createContext("/v1/forecast") { exchange ->
+        exchange.sendResponseHeaders(503, -1)
+        exchange.close()
+    }
+    server.start()
+    try {
+        val client = WeatherClient { _, _ -> "http://127.0.0.1:${'$'}{server.address.port}/v1/forecast" }
+        assertThrows(IOException::class.java) { client.fetch(1.0, 2.0) }
+    } finally {
+        server.stop(0)
+    }
+}
 ```
+
+The two client tests start a loopback `com.sun.net.httpserver.HttpServer`, the JDK's own server, so they exercise the real `HttpURLConnection`. `WeatherCache` has no JVM test. It is a `SharedPreferences` adapter whose only logic, a stored body that does not parse, is `Weather.parse` throwing. Device checks cover it in Task 7.
 
 - [ ] **Step 3: Run the tests and verify they fail**
 
@@ -689,7 +724,7 @@ Expected: compilation fails with an unresolved reference to `Weather`.
 - [ ] **Step 5: Run the tests and verify they pass**
 
 Run: `./gradlew :app:testDebugUnitTest --tests "com.example.booxlockscreen.data.WeatherTest"`
-Expected: `BUILD SUCCESSFUL`, 6 tests passed.
+Expected: `BUILD SUCCESSFUL`, 8 tests passed.
 
 - [ ] **Step 6: Commit**
 
@@ -822,7 +857,7 @@ Expected: compilation fails with unresolved references to `CardText`, `BatterySt
 - [ ] **Step 4: Run the tests and verify they pass**
 
 Run: `./gradlew :app:testDebugUnitTest`
-Expected: `BUILD SUCCESSFUL`, 31 tests passed.
+Expected: `BUILD SUCCESSFUL`, 33 tests passed.
 
 - [ ] **Step 5: Commit**
 
@@ -928,7 +963,7 @@ Expected: compilation fails with an unresolved reference to `ScreensaverFile`.
 - [ ] **Step 5: Run the tests and verify they pass**
 
 Run: `./gradlew :app:testDebugUnitTest`
-Expected: `BUILD SUCCESSFUL`, 34 tests passed.
+Expected: `BUILD SUCCESSFUL`, 36 tests passed.
 
 - [ ] **Step 6: Commit**
 
@@ -1026,7 +1061,7 @@ Inside `<application>` after the activity:
 - [ ] **Step 4: Build and run all tests**
 
 Run: `./gradlew :app:assembleDebug :app:testDebugUnitTest`
-Expected: `BUILD SUCCESSFUL`, 34 tests passed. This task adds no pure logic, because its decisions are `Weather.needsFetch` (Task 4) and `ScreensaverFile.writeAtomically` (Task 6), both tested. Its behavior is verified on device in Task 11.
+Expected: `BUILD SUCCESSFUL`, 36 tests passed. This task adds no pure logic, because its decisions are `Weather.needsFetch` (Task 4) and `ScreensaverFile.writeAtomically` (Task 6), both tested. Its behavior is verified on device in Task 11.
 
 - [ ] **Step 5: Commit**
 
@@ -1162,7 +1197,7 @@ The weather and book words inside `statusText` stay as constants in `CardText`, 
 - [ ] **Step 5: Build and run all tests**
 
 Run: `./gradlew :app:assembleDebug :app:testDebugUnitTest`
-Expected: `BUILD SUCCESSFUL`, 35 tests passed. The screen is verified on device in Task 11.
+Expected: `BUILD SUCCESSFUL`, 37 tests passed. The screen is verified on device in Task 11.
 
 - [ ] **Step 6: Commit**
 
@@ -1413,5 +1448,5 @@ git commit -m "docs(lockscreen): add setup guide and on-device verification note
 ## Self-review notes
 
 - Spec coverage: atomic write (Task 6), BOOX registration (Task 6, verified in Task 11), history then bounded scan (Task 3), weather policy and one-time worker (Tasks 4 and 7), tile (Task 8), manual activity with location, toggle, status, and preview (Task 9), Lua patch with the three hooks (Task 10), on-device proofs including Doze whitelist and freeze (Task 11).
-- Counted tests: Task 2 adds 12, Task 3 adds 8, Task 4 adds 6, Task 5 adds 5, Task 6 adds 3, Task 9 adds 1, for 35 in total, which equals the 35 `@Test` functions in this document.
+- Counted tests: Task 2 adds 12, Task 3 adds 8, Task 4 adds 8, Task 5 adds 5, Task 6 adds 3, Task 9 adds 1, for 37 in total, which equals the 37 `@Test` functions in this document.
 - The device was disconnected while this plan was written. Tasks 1 and 11 carry the only on-device steps, and Task 11 is the gate for everything Tasks 5 through 10 can only compile.
