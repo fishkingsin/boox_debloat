@@ -19,6 +19,7 @@ class KoreaderProgressTest {
         assertEquals("塵埃記", progress.title)
         assertEquals(0, progress.percent)
         assertEquals(481, progress.totalPages)
+        assertEquals(1795745575_000L, progress.updatedAtMs)
     }
 
     @Test fun sidecarDirsStripsFromTheLastDotLikeKoreader() {
@@ -58,12 +59,21 @@ class KoreaderProgressTest {
         newer.setLastModified(1_000_000_999_000L)
         val progress = KoreaderProgress.resolve(root.root)!!
         assertEquals("塵埃記", progress.title)
+        assertEquals(1_000_000_999_000L, progress.updatedAtMs)
     }
 
     @Test fun ignoresACorruptHistoryFileAndScans() {
         write("koreader/history.lua", """return { ["file" = """)
         write("Books/book.sdr/metadata.epub.lua", """return { ["percent_finished"] = 0.5 }""")
         assertEquals("book", KoreaderProgress.resolve(root.root)!!.title)
+    }
+
+    @Test fun fallsBackToSidecarMtimeWhenHistoryTimeIsMissing() {
+        write("koreader/history.lua", """return { [1] = { ["file"] = "${'$'}ROOT/Shelf/塵埃記.epub" } }""".replace("${'$'}ROOT", root.root.absolutePath))
+        val sidecar = write("Shelf/塵埃記.sdr/metadata.epub.lua", SIDECAR)
+        sidecar.setLastModified(1_700_000_000_000L)
+        val progress = KoreaderProgress.resolve(root.root)!!
+        assertEquals(1_700_000_000_000L, progress.updatedAtMs)
     }
 
     @Test fun returnsNullOnAnEmptyRoot() {

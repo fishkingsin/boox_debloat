@@ -10,6 +10,11 @@
     <string name="refresh_now">Refresh now</string>
     <string name="set_boox_screensaver">Set as BOOX screensaver</string>
     <string name="periodic_refresh_label">Refresh every 6 hours on Wi-Fi</string>
+    <string name="reader_source_label">Reading source</string>
+    <string name="reader_neoreader">NeoReader</string>
+    <string name="reader_koreader">KOReader</string>
+    <string name="reader_auto">Auto</string>
+    <string name="black_mode_label">Black mode</string>
     <string name="invalid_coordinates">Enter numbers for latitude and longitude</string>
     <string name="location_saved">Location saved</string>
     <string name="screensaver_registered">BOOX screensaver set to custom_lock.png</string>

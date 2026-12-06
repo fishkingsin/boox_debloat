@@ -4,7 +4,12 @@ import java.io.File
 import java.io.IOException
 import kotlin.math.roundToInt
 
-data class ReadingProgress(val title: String, val percent: Int?, val totalPages: Int?)
+data class ReadingProgress(
+    val title: String,
+    val percent: Int?,
+    val totalPages: Int?,
+    val updatedAtMs: Long? = null,
+)
 
 object KoreaderProgress {
     fun sidecarDirs(bookPath: String): List<String> {
@@ -30,7 +35,9 @@ object KoreaderProgress {
             if (!directory.isDirectory) continue
             val file = metadataFile(directory, suffix) ?: continue
             val table = readTable(file) ?: continue
-            return readingProgress(table, directory.name)
+            val updatedAtMs = entry.time.takeIf { it > 0L }?.let { it * 1000L }
+                ?: file.lastModified().takeIf { it > 0L }
+            return readingProgress(table, directory.name, updatedAtMs)
         }
         return null
     }
@@ -48,6 +55,7 @@ object KoreaderProgress {
     private fun readingProgress(
         table: LuaValue.Table,
         sidecarDirName: String,
+        updatedAtMs: Long?,
     ): ReadingProgress {
         val fallback = sidecarDirName.removeSuffix(".sdr").substringBeforeLast('.')
         val metadata = KoreaderLua.metadata(table, fallback)
@@ -55,6 +63,7 @@ object KoreaderProgress {
             title = metadata.title,
             percent = metadata.percentFinished?.roundToInt(),
             totalPages = metadata.totalPages,
+            updatedAtMs = updatedAtMs,
         )
     }
 
@@ -64,7 +73,7 @@ object KoreaderProgress {
         )
         for (file in candidates) {
             val table = readTable(file) ?: continue
-            return readingProgress(table, file.parentFile?.name.orEmpty())
+            return readingProgress(table, file.parentFile?.name.orEmpty(), file.lastModified().takeIf { it > 0L })
         }
         return null
     }

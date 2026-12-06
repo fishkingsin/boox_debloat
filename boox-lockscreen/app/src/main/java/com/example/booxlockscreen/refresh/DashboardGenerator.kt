@@ -1,12 +1,16 @@
 package com.example.booxlockscreen.refresh
 
 import android.content.Context
+import android.hardware.display.DisplayManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Environment
 import android.os.SystemClock
+import android.provider.Settings
 import android.util.Log
+import android.view.Display
+import android.view.Surface
 import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
@@ -14,10 +18,16 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import com.example.booxlockscreen.data.Battery
 import com.example.booxlockscreen.data.KoreaderProgress
+import com.example.booxlockscreen.data.NeoReaderProgress
+import com.example.booxlockscreen.data.ReaderSource
+import com.example.booxlockscreen.data.ReadingProgress
+import com.example.booxlockscreen.data.ReadingProgressResolver
 import com.example.booxlockscreen.data.Weather
 import com.example.booxlockscreen.data.WeatherCache
 import com.example.booxlockscreen.data.WeatherClient
 import com.example.booxlockscreen.data.WeatherSource
+import com.example.booxlockscreen.render.CardOrientation
+import com.example.booxlockscreen.render.CardTheme
 import com.example.booxlockscreen.render.DashboardData
 import com.example.booxlockscreen.render.DashboardRenderer
 import com.example.booxlockscreen.render.ScreensaverFile
@@ -43,7 +53,11 @@ class DashboardGenerator(context: Context) {
             throw IllegalStateException("All-files access is required")
         }
 
-        val reading = KoreaderProgress.resolve(Environment.getExternalStorageDirectory())
+        val prefs = appContext.getSharedPreferences(SETTINGS_PREFS, Context.MODE_PRIVATE)
+        val readerSource = ReaderSource.fromPref(prefs.getString(KEY_READER_SOURCE, null))
+        val theme = CardTheme.fromBlackMode(prefs.getBoolean(KEY_BLACK_MODE, false))
+        val orientation = currentOrientation()
+        val reading = resolveReading(readerSource)
 
         val cache = WeatherCache(appContext)
         var weather = cache.get()
@@ -63,7 +77,7 @@ class DashboardGenerator(context: Context) {
 
         val renderedAt = System.currentTimeMillis()
         val data = DashboardData(renderedAt, weather, reading, Battery.read(appContext))
-        val bitmap = DashboardRenderer.render(data)
+        val bitmap = DashboardRenderer.render(data, orientation, theme)
         val file = try {
             ScreensaverFile.write(bitmap)
         } finally {
@@ -73,7 +87,7 @@ class DashboardGenerator(context: Context) {
         val durationMs = SystemClock.elapsedRealtime() - startedAt
         Log.i(
             TAG,
-            "rendered via ${trigger.name.lowercase()} weather=${weatherSource.name.lowercase()} book=${reading?.title ?: "none"} in $durationMs ms",
+            "rendered via ${trigger.name.lowercase()} reader=${readerSource.prefValue} orientation=${orientation.name.lowercase()} theme=${theme.name.lowercase()} weather=${weatherSource.name.lowercase()} book=${reading?.title ?: "none"} in $durationMs ms",
         )
         return GenerateResult(
             renderedAt = renderedAt,
@@ -102,6 +116,23 @@ class DashboardGenerator(context: Context) {
         )
     }
 
+    private fun resolveReading(source: ReaderSource): ReadingProgress? = when (source) {
+        ReaderSource.NEOREADER -> NeoReaderProgress.resolve(appContext)
+        ReaderSource.KOREADER -> KoreaderProgress.resolve(Environment.getExternalStorageDirectory())
+        ReaderSource.AUTO -> ReadingProgressResolver.select(
+            ReaderSource.AUTO,
+            NeoReaderProgress.resolve(appContext),
+            KoreaderProgress.resolve(Environment.getExternalStorageDirectory()),
+        )
+    }
+
+    private fun currentOrientation(): CardOrientation {
+        val displayManager = appContext.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
+        val rotation = displayManager?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation
+            ?: Settings.System.getInt(appContext.contentResolver, Settings.System.USER_ROTATION, Surface.ROTATION_0)
+        return CardOrientation.fromSurfaceRotation(rotation)
+    }
+
     private fun isWifiActive(): Boolean {
         val connectivity = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val network = connectivity.activeNetwork ?: return false
@@ -127,9 +158,11 @@ class DashboardGenerator(context: Context) {
         const val UNIQUE_PERIODIC = "boox-lockscreen-periodic"
         const val TAG = "BooxLock"
 
-        private const val SETTINGS_PREFS = "settings"
-        private const val KEY_LATITUDE = "latitude"
-        private const val KEY_LONGITUDE = "longitude"
+        const val SETTINGS_PREFS = "settings"
+        const val KEY_LATITUDE = "latitude"
+        const val KEY_LONGITUDE = "longitude"
+        const val KEY_READER_SOURCE = "reader_source"
+        const val KEY_BLACK_MODE = "black_mode"
         private const val DEFAULT_LATITUDE = 22.4445
         private const val DEFAULT_LONGITUDE = 114.0222
     }

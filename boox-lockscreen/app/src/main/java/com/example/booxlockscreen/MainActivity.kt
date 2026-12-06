@@ -22,6 +22,8 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
@@ -31,6 +33,7 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import com.example.booxlockscreen.data.ReaderSource
 import com.example.booxlockscreen.refresh.DashboardGenerator
 import com.example.booxlockscreen.refresh.RenderWorker
 import com.example.booxlockscreen.refresh.Trigger
@@ -38,13 +41,17 @@ import com.example.booxlockscreen.render.CardText
 import com.example.booxlockscreen.render.ScreensaverFile
 import com.example.booxlockscreen.screensaver.BooxScreensaver
 import java.io.File
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
 
 class MainActivity : Activity() {
-    private val prefs by lazy { applicationContext.getSharedPreferences(SETTINGS_PREFS, Context.MODE_PRIVATE) }
+    private val prefs by lazy {
+        applicationContext.getSharedPreferences(DashboardGenerator.SETTINGS_PREFS, Context.MODE_PRIVATE)
+    }
     private val previewGeneration = AtomicLong(0L)
+    private val localRenderExecutor = Executors.newSingleThreadExecutor()
 
     private lateinit var storageBannerView: TextView
     private lateinit var grantStorageButton: Button
@@ -52,9 +59,33 @@ class MainActivity : Activity() {
     private lateinit var longitudeInput: EditText
     private lateinit var refreshButton: Button
     private lateinit var registerButton: Button
+    private lateinit var readerSourceGroup: RadioGroup
+    private lateinit var neoReaderRadio: RadioButton
+    private lateinit var koreaderRadio: RadioButton
+    private lateinit var autoRadio: RadioButton
+    private lateinit var blackModeSwitch: Switch
     private lateinit var periodicSwitch: Switch
     private lateinit var statusView: TextView
     private lateinit var previewView: ImageView
+
+    private val readerSourceListener = RadioGroup.OnCheckedChangeListener { _, checkedId ->
+        val source = when (checkedId) {
+            koreaderRadio.id -> ReaderSource.KOREADER
+            autoRadio.id -> ReaderSource.AUTO
+            else -> ReaderSource.NEOREADER
+        }
+        prefs.edit().putString(DashboardGenerator.KEY_READER_SOURCE, source.prefValue).apply()
+        if (hasStorageAccess()) {
+            rerenderLocal()
+        }
+    }
+
+    private val blackModeListener = CompoundButton.OnCheckedChangeListener { _, isChecked ->
+        prefs.edit().putBoolean(DashboardGenerator.KEY_BLACK_MODE, isChecked).apply()
+        if (hasStorageAccess()) {
+            rerenderLocal()
+        }
+    }
 
     private val periodicListener = CompoundButton.OnCheckedChangeListener { _, isChecked ->
         prefs.edit().putBoolean(KEY_PERIODIC_ENABLED, isChecked).apply()
@@ -112,13 +143,13 @@ class MainActivity : Activity() {
 
         latitudeInput = coordinateInput(
             hintRes = R.string.latitude_hint,
-            initial = prefs.getString(KEY_LATITUDE, DEFAULT_LATITUDE) ?: DEFAULT_LATITUDE,
+            initial = prefs.getString(DashboardGenerator.KEY_LATITUDE, DEFAULT_LATITUDE) ?: DEFAULT_LATITUDE,
         )
         root.addView(latitudeInput, fullWidthParams(topMargin = sectionGap))
 
         longitudeInput = coordinateInput(
             hintRes = R.string.longitude_hint,
-            initial = prefs.getString(KEY_LONGITUDE, DEFAULT_LONGITUDE) ?: DEFAULT_LONGITUDE,
+            initial = prefs.getString(DashboardGenerator.KEY_LONGITUDE, DEFAULT_LONGITUDE) ?: DEFAULT_LONGITUDE,
         )
         root.addView(longitudeInput, fullWidthParams(topMargin = dp(8)))
 
@@ -136,6 +167,31 @@ class MainActivity : Activity() {
             registerScreensaver()
         }
         root.addView(registerButton, fullWidthParams(topMargin = gap))
+
+        val readerSourceLabel = TextView(this).apply {
+            text = getString(R.string.reader_source_label)
+            textSize = 16f
+            setTextColor(Color.BLACK)
+        }
+        root.addView(readerSourceLabel, fullWidthParams(topMargin = sectionGap))
+
+        neoReaderRadio = readerRadioButton(R.string.reader_neoreader)
+        koreaderRadio = readerRadioButton(R.string.reader_koreader)
+        autoRadio = readerRadioButton(R.string.reader_auto)
+        readerSourceGroup = RadioGroup(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            addView(neoReaderRadio, radioButtonParams())
+            addView(koreaderRadio, radioButtonParams())
+            addView(autoRadio, radioButtonParams())
+        }
+        root.addView(readerSourceGroup, fullWidthParams(topMargin = dp(4)))
+
+        blackModeSwitch = Switch(this).apply {
+            text = getString(R.string.black_mode_label)
+            textSize = 16f
+            setTextColor(Color.BLACK)
+        }
+        root.addView(blackModeSwitch, fullWidthParams(topMargin = sectionGap))
 
         periodicSwitch = Switch(this).apply {
             text = getString(R.string.periodic_refresh_label)
@@ -178,12 +234,32 @@ class MainActivity : Activity() {
         storageBannerView.visibility = storageVisibility
         grantStorageButton.visibility = storageVisibility
 
+        readerSourceGroup.setOnCheckedChangeListener(null)
+        val source = ReaderSource.fromPref(prefs.getString(DashboardGenerator.KEY_READER_SOURCE, null))
+        readerSourceGroup.check(
+            when (source) {
+                ReaderSource.NEOREADER -> neoReaderRadio.id
+                ReaderSource.KOREADER -> koreaderRadio.id
+                ReaderSource.AUTO -> autoRadio.id
+            },
+        )
+        readerSourceGroup.setOnCheckedChangeListener(readerSourceListener)
+
+        blackModeSwitch.setOnCheckedChangeListener(null)
+        blackModeSwitch.isChecked = prefs.getBoolean(DashboardGenerator.KEY_BLACK_MODE, false)
+        blackModeSwitch.setOnCheckedChangeListener(blackModeListener)
+
         periodicSwitch.setOnCheckedChangeListener(null)
         periodicSwitch.isChecked = prefs.getBoolean(KEY_PERIODIC_ENABLED, false)
         periodicSwitch.setOnCheckedChangeListener(periodicListener)
 
         statusView.text = prefs.getString(KEY_LAST_STATUS, "")
         loadPreviewAsync()
+    }
+
+    override fun onDestroy() {
+        localRenderExecutor.shutdown()
+        super.onDestroy()
     }
 
     private fun hasStorageAccess(): Boolean =
@@ -207,10 +283,34 @@ class MainActivity : Activity() {
             return
         }
         prefs.edit()
-            .putString(KEY_LATITUDE, latitude.toString())
-            .putString(KEY_LONGITUDE, longitude.toString())
+            .putString(DashboardGenerator.KEY_LATITUDE, latitude.toString())
+            .putString(DashboardGenerator.KEY_LONGITUDE, longitude.toString())
             .apply()
         showToast(getString(R.string.location_saved))
+    }
+
+    private fun rerenderLocal() {
+        val appContext = applicationContext
+        val generation = previewGeneration.incrementAndGet()
+        localRenderExecutor.execute {
+            try {
+                val result = DashboardGenerator(appContext).generate(Trigger.MANUAL, fetchWeather = false)
+                val status = CardText.statusText(result.renderedAt, result.weatherSource, result.bookTitle)
+                prefs.edit().putString(KEY_LAST_STATUS, status).apply()
+                val preview = decodePreview(result.file)
+                onUiAlive {
+                    if (previewGeneration.get() == generation) {
+                        statusView.text = status
+                        applyPreview(preview)
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(DashboardGenerator.TAG, "local rerender failed", e)
+                onUiAlive {
+                    showToast(getString(R.string.refresh_failed))
+                }
+            }
+        }
     }
 
     private fun refreshNow() {
@@ -349,6 +449,20 @@ class MainActivity : Activity() {
         setOnClickListener { onClick() }
     }
 
+    private fun readerRadioButton(labelRes: Int): RadioButton = RadioButton(this).apply {
+        id = View.generateViewId()
+        text = getString(labelRes)
+        textSize = 15f
+        setTextColor(Color.BLACK)
+    }
+
+    private fun radioButtonParams(): RadioGroup.LayoutParams =
+        RadioGroup.LayoutParams(
+            0,
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            1f,
+        )
+
     private fun fullWidthParams(topMargin: Int = 0): LinearLayout.LayoutParams =
         LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -372,9 +486,6 @@ class MainActivity : Activity() {
     }
 
     companion object {
-        private const val SETTINGS_PREFS = "settings"
-        private const val KEY_LATITUDE = "latitude"
-        private const val KEY_LONGITUDE = "longitude"
         private const val KEY_PERIODIC_ENABLED = "periodic_enabled"
         private const val KEY_LAST_STATUS = "last_status"
         private const val DEFAULT_LATITUDE = "22.4445"
