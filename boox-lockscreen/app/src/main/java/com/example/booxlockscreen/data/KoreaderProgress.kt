@@ -30,7 +30,7 @@ object KoreaderProgress {
             if (!directory.isDirectory) continue
             val file = metadataFile(directory, suffix) ?: continue
             val table = readTable(file) ?: continue
-            return readingProgress(table, directory.name, useMetadataTitle = true)
+            return readingProgress(table, directory.name)
         }
         return null
     }
@@ -48,12 +48,11 @@ object KoreaderProgress {
     private fun readingProgress(
         table: LuaValue.Table,
         sidecarDirName: String,
-        useMetadataTitle: Boolean,
     ): ReadingProgress {
         val fallback = sidecarDirName.removeSuffix(".sdr").substringBeforeLast('.')
         val metadata = KoreaderLua.metadata(table, fallback)
         return ReadingProgress(
-            title = if (useMetadataTitle) metadata.title else fallback,
+            title = metadata.title,
             percent = metadata.percentFinished?.roundToInt(),
             totalPages = metadata.totalPages,
         )
@@ -65,7 +64,7 @@ object KoreaderProgress {
         )
         for (file in candidates) {
             val table = readTable(file) ?: continue
-            return readingProgress(table, file.parentFile?.name.orEmpty(), useMetadataTitle = false)
+            return readingProgress(table, file.parentFile?.name.orEmpty())
         }
         return null
     }
