@@ -676,41 +676,52 @@ private val body = """
     assertTrue(url.contains("current=temperature_2m,apparent_temperature,weather_code,is_day"))
 }
 
-@Test fun fetchSendsTheCoordinatesAndReturnsTheParsedBlock() {
-    val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-    server.createContext("/v1/forecast") { exchange ->
-        val query = exchange.requestURI.rawQuery.orEmpty()
-        val bytes = if (query.contains("latitude=1.0&longitude=2.0")) body.toByteArray() else "{}".toByteArray()
-        exchange.sendResponseHeaders(200, bytes.size.toLong())
-        exchange.responseBody.use { it.write(bytes) }
+private class OneShotServer(statusLine: String, private val bodyFor: (String) -> String) : AutoCloseable {
+    private val socket = ServerSocket(0, 1, InetAddress.getLoopbackAddress())
+    val port: Int get() = socket.localPort
+
+    init {
+        thread(start = true, isDaemon = true) {
+            socket.accept().use { client ->
+                val reader = client.getInputStream().bufferedReader()
+                val requestLine = reader.readLine().orEmpty()
+                while (!reader.readLine().isNullOrEmpty()) Unit
+                val body = bodyFor(requestLine).toByteArray()
+                client.getOutputStream().apply {
+                    write("$statusLine\r\nConnection: close\r\nContent-Length: ${body.size}\r\n\r\n".toByteArray())
+                    write(body)
+                    flush()
+                }
+            }
+        }
     }
-    server.start()
-    try {
-        val weather = WeatherClient { _, _ -> "http://127.0.0.1:${server.address.port}/v1/forecast" }.fetch(1.0, 2.0)
+
+    override fun close() = socket.close()
+}
+
+@Test fun fetchSendsTheCoordinatesAndReturnsTheParsedBlock() {
+    OneShotServer("HTTP/1.1 200 OK") { request ->
+        if (request.contains("/v1/forecast?latitude=1.0&longitude=2.0 ")) body else "{}"
+    }.use { server ->
+        val weather = WeatherClient { lat, lon ->
+            "http://127.0.0.1:${server.port}/v1/forecast?latitude=$lat&longitude=$lon"
+        }.fetch(1.0, 2.0)
         assertEquals(19.6, weather.temperatureC, 0.0)
         assertEquals("Overcast", weather.condition)
-    } finally {
-        server.stop(0)
     }
 }
 
 @Test fun fetchThrowsOnANon200Response() {
-    val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-    server.createContext("/v1/forecast") { exchange ->
-        exchange.sendResponseHeaders(503, -1)
-        exchange.close()
-    }
-    server.start()
-    try {
-        val client = WeatherClient { _, _ -> "http://127.0.0.1:${server.address.port}/v1/forecast" }
+    OneShotServer("HTTP/1.1 503 Unavailable") { "" }.use { server ->
+        val client = WeatherClient { lat, lon ->
+            "http://127.0.0.1:${server.port}/v1/forecast?latitude=$lat&longitude=$lon"
+        }
         assertThrows(IOException::class.java) { client.fetch(1.0, 2.0) }
-    } finally {
-        server.stop(0)
     }
 }
 ```
 
-The two client tests start a loopback `com.sun.net.httpserver.HttpServer`, the JDK's own server, so they exercise the real `HttpURLConnection`. `WeatherCache` has no JVM test. It is a `SharedPreferences` adapter whose only logic, a stored body that does not parse, is `Weather.parse` throwing. Device checks cover it in Task 7.
+The two client tests start a one-request `ServerSocket` responder on a loopback port, so they exercise the real `HttpURLConnection`. The helper is hand-written because `android.jar` does not expose the JDK's `com.sun.net.httpserver` to unit-test compilation. `WeatherCache` has no JVM test. It is a `SharedPreferences` adapter whose only logic, a stored body that does not parse, is `Weather.parse` throwing. Device checks cover it in Task 7.
 
 - [ ] **Step 3: Run the tests and verify they fail**
 
