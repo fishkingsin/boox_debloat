@@ -462,23 +462,23 @@ The first directory is everything before the last `.` in the whole path, plus `.
 `resolve` follows this order and returns the first hit:
 
 1. Parse `root/koreader/history.lua`. For each entry in order, try each directory from `sidecarDirs(entry.file)` that exists. Inside, open `metadata.<suffix>.lua` for the book's suffix, else the first `metadata.*.lua` by name. Parse it and return `ReadingProgress(metadata.title, metadata.percentFinished?.roundToInt(), metadata.totalPages)`. The fallback title is the sidecar directory name without `.sdr` and then without its last suffix, so `book.epub.sdr` gives `book`.
-2. A malformed file skips that file. It never aborts the search.
-3. When `history.lua` is missing or no entry has a readable sidecar, scan. The scan lists every `metadata.*.lua` under `root/Novels` to depth 3, `root/Books` to depth 3, `root/koreader/docsettings` to depth 10, `root/koreader/hashdocsettings` to depth 10, and the direct children of every `root/*.sdr` directory. It never enters a directory whose name starts with `.`. It tries candidates from the newest `lastModified` down and returns the first that parses.
+2. A malformed file, one that throws `IllegalArgumentException`, or an unreadable file, one that throws `IOException`, skips that file. It never aborts the search.
+3. When `history.lua` is missing or no entry has a readable sidecar, scan. The scan lists every `metadata.*.lua` under `root/Novels` to depth 3, `root/Books` to depth 3, `root/koreader/docsettings` to depth 10, `root/koreader/hashdocsettings` to depth 10, and the direct children of every `root/*.sdr` directory. It never enters a directory whose name starts with `.`. It tries candidates from the newest `lastModified` down and returns the first that parses. Ties break by path. Its title follows the same chain as a history hit: the metadata title first, then the sidecar directory name without `.sdr` and without its last suffix.
 4. Nothing readable returns null.
 
 - [ ] **Step 1: Write the failing tests in `KoreaderProgressTest.kt`**
 
-Use JUnit's `TemporaryFolder` rule as `root`, a helper `write(relativePath: String, text: String): File`, and these two fixtures as class constants.
+Use JUnit's `TemporaryFolder` rule as `root`, a helper `write(relativePath: String, text: String): File`, and these two fixtures as private class properties. The books in `HISTORY` sit in `Shelf/`, which no scan root covers, so the history tests cannot pass through the scan.
 
 ```kotlin
-private const val HISTORY = """
+private val HISTORY = """
     return {
-        [1] = { ["time"] = 1795745590, ["file"] = "${'$'}ROOT/gone.epub" },
-        [2] = { ["time"] = 1795745575, ["file"] = "${'$'}ROOT/塵埃記.epub" },
+        [1] = { ["time"] = 1795745590, ["file"] = "${'$'}ROOT/Shelf/gone.epub" },
+        [2] = { ["time"] = 1795745575, ["file"] = "${'$'}ROOT/Shelf/塵埃記.epub" },
     }
 """.trimIndent()
 
-private const val SIDECAR = """
+private val SIDECAR = """
     return {
         ["doc_pages"] = 481,
         ["doc_props"] = { ["title"] = " 塵埃記 " },
@@ -490,7 +490,7 @@ private fun history() = HISTORY.replace("${'$'}ROOT", root.root.absolutePath)
 
 @Test fun skipsHistoryEntriesWithNoSidecarAndReadsTheNextOne() {
     write("koreader/history.lua", history())
-    write("塵埃記.sdr/metadata.epub.lua", SIDECAR)
+    write("Shelf/塵埃記.sdr/metadata.epub.lua", SIDECAR)
     val progress = KoreaderProgress.resolve(root.root)!!
     assertEquals("塵埃記", progress.title)
     assertEquals(0, progress.percent)
@@ -507,18 +507,18 @@ private fun history() = HISTORY.replace("${'$'}ROOT", root.root.absolutePath)
 }
 
 @Test fun readsTheLegacySidecarFolderThatKeepsTheExtension() {
-    write("koreader/history.lua", """return { [1] = { ["time"] = 5, ["file"] = "${'$'}ROOT/book.epub" } }""".replace("${'$'}ROOT", root.root.absolutePath))
-    write("塵埃記.epub.sdr/metadata.epub.lua", SIDECAR)
+    write("koreader/history.lua", """return { [1] = { ["time"] = 5, ["file"] = "${'$'}ROOT/Elsewhere/book.epub" } }""".replace("${'$'}ROOT", root.root.absolutePath))
+    write("Elsewhere/book.epub.sdr/metadata.epub.lua", SIDECAR)
     assertEquals("塵埃記", KoreaderProgress.resolve(root.root)!!.title)
 }
 ```
 
-The legacy folder holds `metadata.epub.lua` with the `SIDECAR` body, so the sidecar title wins over the fallback.
+The book sits in `Elsewhere/`, which no scan root covers, so only the history path can find it. Its legacy folder holds `metadata.epub.lua` with the `SIDECAR` body, so the sidecar title wins over the fallback.
 
 ```kotlin
 @Test fun fullPercentIsAKnownValue() {
     write("koreader/history.lua", history())
-    write("塵埃記.sdr/metadata.epub.lua", """return { ["percent_finished"] = 1.0, ["doc_pages"] = 10 }""")
+    write("Shelf/塵埃記.sdr/metadata.epub.lua", """return { ["percent_finished"] = 1.0, ["doc_pages"] = 10 }""")
     val progress = KoreaderProgress.resolve(root.root)!!
     assertEquals(100, progress.percent)
     assertEquals(10, progress.totalPages)
@@ -526,23 +526,23 @@ The legacy folder holds `metadata.epub.lua` with the `SIDECAR` body, so the side
 
 @Test fun usesTheBookFileNameWhenTheTitleIsBlank() {
     write("koreader/history.lua", history())
-    write("塵埃記.sdr/metadata.epub.lua", SIDECAR.replace(" 塵埃記 ", "   "))
+    write("Shelf/塵埃記.sdr/metadata.epub.lua", SIDECAR.replace(" 塵埃記 ", "   "))
     assertEquals("塵埃記", KoreaderProgress.resolve(root.root)!!.title)
 }
 
 @Test fun scansBoundedFoldersWhenHistoryHasNothingReadable() {
     val newer = write("Novels/z.sdr/metadata.epub.lua", SIDECAR)
-    val older = write("Books/x/y.sdr/metadata.pdf.lua", SIDECAR)
-    write("Android/data/deep.sdr/metadata.epub.lua", SIDECAR).setLastModified(9_999_999_999L)
+    val older = write("Books/x/y.sdr/metadata.pdf.lua", SIDECAR.replace(" 塵埃記 ", " older "))
+    write("Android/data/deep.sdr/metadata.epub.lua", SIDECAR.replace(" 塵埃記 ", " ignored ")).setLastModified(9_999_999_999_999L)
     older.setLastModified(1_000_000_000_000L)
     newer.setLastModified(1_000_000_999_000L)
     val progress = KoreaderProgress.resolve(root.root)!!
-    assertEquals("z", progress.title)
+    assertEquals("塵埃記", progress.title)
 }
 
 @Test fun ignoresACorruptHistoryFileAndScans() {
     write("koreader/history.lua", """return { ["file" = """)
-    write("Books/book.sdr/metadata.epub.lua", SIDECAR)
+    write("Books/book.sdr/metadata.epub.lua", """return { ["percent_finished"] = 0.5 }""")
     assertEquals("book", KoreaderProgress.resolve(root.root)!!.title)
 }
 
