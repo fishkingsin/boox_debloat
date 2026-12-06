@@ -28,6 +28,7 @@ import com.example.booxlockscreen.data.Weather
 import com.example.booxlockscreen.data.WeatherCache
 import com.example.booxlockscreen.data.WeatherClient
 import com.example.booxlockscreen.data.WeatherSource
+import com.example.booxlockscreen.render.CardHeaderMode
 import com.example.booxlockscreen.render.CardOrientation
 import com.example.booxlockscreen.render.CardTheme
 import com.example.booxlockscreen.render.DashboardData
@@ -58,6 +59,7 @@ class DashboardGenerator(context: Context) {
         val prefs = appContext.getSharedPreferences(SETTINGS_PREFS, Context.MODE_PRIVATE)
         val readerSource = ReaderSource.fromPref(prefs.getString(KEY_READER_SOURCE, null))
         val theme = CardTheme.fromBlackMode(prefs.getBoolean(KEY_BLACK_MODE, false))
+        val headerMode = CardHeaderMode.fromReserveClockSpace(prefs.getBoolean(KEY_BOOX_CLOCK_SPACE, true))
         val orientation = currentOrientation()
         val reading = resolveReading(readerSource)
         val (latitude, longitude) = coordinates(prefs)
@@ -84,7 +86,7 @@ class DashboardGenerator(context: Context) {
 
         val renderedAt = System.currentTimeMillis()
         val data = DashboardData(renderedAt, weather, reading, Battery.read(appContext), locationLabel)
-        val bitmap = DashboardRenderer.render(data, orientation, theme)
+        val bitmap = DashboardRenderer.render(data, orientation, theme, headerMode)
         val file = try {
             ScreensaverFile.write(bitmap)
         } finally {
@@ -94,7 +96,7 @@ class DashboardGenerator(context: Context) {
         val durationMs = SystemClock.elapsedRealtime() - startedAt
         Log.i(
             TAG,
-            "rendered via ${trigger.name.lowercase()} reader=${readerSource.prefValue} orientation=${orientation.name.lowercase()} theme=${theme.name.lowercase()} weather=${weatherSource.name.lowercase()} book=${reading?.title ?: "none"} in $durationMs ms",
+            "rendered via ${trigger.name.lowercase()} reader=${readerSource.prefValue} orientation=${orientation.name.lowercase()} theme=${theme.name.lowercase()} clockSpace=${headerMode == CardHeaderMode.BOOX_CLOCK_SPACE} weather=${weatherSource.name.lowercase()} book=${reading?.title ?: "none"} in $durationMs ms",
         )
         return GenerateResult(
             renderedAt = renderedAt,
@@ -170,6 +172,7 @@ class DashboardGenerator(context: Context) {
         const val KEY_LOCATION_LABEL = "location_label"
         const val KEY_READER_SOURCE = "reader_source"
         const val KEY_BLACK_MODE = "black_mode"
+        const val KEY_BOOX_CLOCK_SPACE = "boox_clock_space"
         private const val DEFAULT_LATITUDE = 22.4445
         private const val DEFAULT_LONGITUDE = 114.0222
     }

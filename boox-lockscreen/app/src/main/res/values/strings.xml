@@ -18,6 +18,7 @@
     <string name="reader_koreader">KOReader</string>
     <string name="reader_auto">Auto</string>
     <string name="black_mode_label">Black mode</string>
+    <string name="boox_clock_space_switch">Reserve space for BOOX clock</string>
     <string name="invalid_coordinates">Enter valid latitude (-90 to 90) and longitude (-180 to 180)</string>
     <string name="location_saved">Location saved</string>
     <string name="location_detected">Location set to %1$s</string>

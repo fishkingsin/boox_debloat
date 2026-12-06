@@ -40,19 +40,29 @@ enum class CardTheme(
     }
 }
 
-private data class LayoutMetrics(
+enum class CardHeaderMode {
+    DATE_HEADER,
+    BOOX_CLOCK_SPACE;
+
+    companion object {
+        fun fromReserveClockSpace(reserve: Boolean): CardHeaderMode =
+            if (reserve) BOOX_CLOCK_SPACE else DATE_HEADER
+    }
+}
+
+internal data class LayoutMetrics(
     val width: Int,
     val height: Int,
     val margin: Int,
-    val dateBaseline: Int,
+    val dateBaseline: Int?,
     val headerRuleY: Int,
     val weatherLabelBaseline: Int,
-    val summaryBaseline: Int,
+    val weatherSummaryBaseline: Int,
     val middleRuleY: Int,
     val readingLabelBaseline: Int,
     val titleTop: Int,
-    val barGapBelowTitle: Int,
-    val labelGapBelowBar: Int,
+    val barGap: Int,
+    val barLabelGap: Int,
     val footerRuleY: Int,
     val footerBaseline: Int,
 )
@@ -73,49 +83,98 @@ object DashboardRenderer {
     private const val BAR_LABEL_SIZE = 36f
     private const val FOOTER_SIZE = 34f
 
-    private val PORTRAIT_METRICS = LayoutMetrics(
+    private val PORTRAIT_DATE_METRICS = LayoutMetrics(
         width = CardOrientation.PORTRAIT.width,
         height = CardOrientation.PORTRAIT.height,
         margin = 80,
         dateBaseline = 150,
         headerRuleY = 190,
         weatherLabelBaseline = 300,
-        summaryBaseline = 356,
+        weatherSummaryBaseline = 356,
         middleRuleY = 410,
         readingLabelBaseline = 470,
         titleTop = 500,
-        barGapBelowTitle = 40,
-        labelGapBelowBar = 24,
+        barGap = 40,
+        barLabelGap = 24,
         footerRuleY = 1530,
         footerBaseline = 1592,
     )
 
-    private val LANDSCAPE_METRICS = LayoutMetrics(
+    private val LANDSCAPE_DATE_METRICS = LayoutMetrics(
         width = CardOrientation.LANDSCAPE.width,
         height = CardOrientation.LANDSCAPE.height,
         margin = 80,
         dateBaseline = 136,
         headerRuleY = 172,
         weatherLabelBaseline = 250,
-        summaryBaseline = 312,
+        weatherSummaryBaseline = 312,
         middleRuleY = 362,
         readingLabelBaseline = 428,
         titleTop = 448,
-        barGapBelowTitle = 36,
-        labelGapBelowBar = 24,
+        barGap = 36,
+        barLabelGap = 24,
         footerRuleY = 1114,
         footerBaseline = 1176,
     )
 
-    private val serifBold = Typeface.create(Typeface.SERIF, Typeface.BOLD)
-    private val sansBold = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+    private val PORTRAIT_CLOCK_SPACE_METRICS = LayoutMetrics(
+        width = CardOrientation.PORTRAIT.width,
+        height = CardOrientation.PORTRAIT.height,
+        margin = 80,
+        dateBaseline = null,
+        headerRuleY = 470,
+        weatherLabelBaseline = 560,
+        weatherSummaryBaseline = 626,
+        middleRuleY = 680,
+        readingLabelBaseline = 750,
+        titleTop = 770,
+        barGap = 40,
+        barLabelGap = 24,
+        footerRuleY = 1530,
+        footerBaseline = 1592,
+    )
+
+    private val LANDSCAPE_CLOCK_SPACE_METRICS = LayoutMetrics(
+        width = CardOrientation.LANDSCAPE.width,
+        height = CardOrientation.LANDSCAPE.height,
+        margin = 80,
+        dateBaseline = null,
+        headerRuleY = 408,
+        weatherLabelBaseline = 482,
+        weatherSummaryBaseline = 544,
+        middleRuleY = 594,
+        readingLabelBaseline = 658,
+        titleTop = 678,
+        barGap = 36,
+        barLabelGap = 24,
+        footerRuleY = 1114,
+        footerBaseline = 1176,
+    )
+
+    private val serifBold by lazy { Typeface.create(Typeface.SERIF, Typeface.BOLD) }
+    private val sansBold by lazy { Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD) }
+
+    internal fun layoutMetrics(
+        orientation: CardOrientation,
+        headerMode: CardHeaderMode,
+    ): LayoutMetrics = when (orientation) {
+        CardOrientation.PORTRAIT -> when (headerMode) {
+            CardHeaderMode.DATE_HEADER -> PORTRAIT_DATE_METRICS
+            CardHeaderMode.BOOX_CLOCK_SPACE -> PORTRAIT_CLOCK_SPACE_METRICS
+        }
+        CardOrientation.LANDSCAPE -> when (headerMode) {
+            CardHeaderMode.DATE_HEADER -> LANDSCAPE_DATE_METRICS
+            CardHeaderMode.BOOX_CLOCK_SPACE -> LANDSCAPE_CLOCK_SPACE_METRICS
+        }
+    }
 
     fun render(
         data: DashboardData,
         orientation: CardOrientation = CardOrientation.PORTRAIT,
         theme: CardTheme = CardTheme.LIGHT,
+        headerMode: CardHeaderMode = CardHeaderMode.DATE_HEADER,
     ): Bitmap {
-        val metrics = metricsFor(orientation)
+        val metrics = layoutMetrics(orientation, headerMode)
         val bitmap = Bitmap.createBitmap(metrics.width, metrics.height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         canvas.drawColor(theme.background)
@@ -128,19 +187,16 @@ object DashboardRenderer {
         return bitmap
     }
 
-    private fun metricsFor(orientation: CardOrientation): LayoutMetrics = when (orientation) {
-        CardOrientation.PORTRAIT -> PORTRAIT_METRICS
-        CardOrientation.LANDSCAPE -> LANDSCAPE_METRICS
-    }
-
     private fun drawHeader(
         canvas: Canvas,
         data: DashboardData,
         metrics: LayoutMetrics,
         theme: CardTheme,
     ) {
-        val date = textPaint(theme.primary, DATE_SIZE, serifBold)
-        canvas.drawText(CardText.dateHeader(data.renderedAt), metrics.margin.toFloat(), metrics.dateBaseline.toFloat(), date)
+        metrics.dateBaseline?.let { baseline ->
+            val date = textPaint(theme.primary, DATE_SIZE, serifBold)
+            canvas.drawText(CardText.dateHeader(data.renderedAt), metrics.margin.toFloat(), baseline.toFloat(), date)
+        }
         canvas.drawRect(
             metrics.margin.toFloat(),
             metrics.headerRuleY.toFloat(),
@@ -171,7 +227,7 @@ object DashboardRenderer {
         canvas.drawText(
             summary,
             metrics.margin.toFloat(),
-            metrics.summaryBaseline.toFloat(),
+            metrics.weatherSummaryBaseline.toFloat(),
             textPaint(theme.primary, SUMMARY_SIZE, Typeface.SANS_SERIF),
         )
 
@@ -179,7 +235,7 @@ object DashboardRenderer {
             CardText.weatherDetail(weather, data.renderedAt)?.let { detail ->
                 val detailPaint = textPaint(theme.secondary, DETAIL_SIZE, Typeface.SANS_SERIF)
                 detailPaint.textAlign = Paint.Align.RIGHT
-                canvas.drawText(detail, (metrics.width - metrics.margin).toFloat(), metrics.summaryBaseline.toFloat(), detailPaint)
+                canvas.drawText(detail, (metrics.width - metrics.margin).toFloat(), metrics.weatherSummaryBaseline.toFloat(), detailPaint)
             }
         }
 
@@ -210,7 +266,7 @@ object DashboardRenderer {
 
         if (reading == null) return
 
-        val barTop = metrics.titleTop + layout.height + metrics.barGapBelowTitle
+        val barTop = metrics.titleTop + layout.height + metrics.barGap
         drawProgressBar(canvas, reading.percent, barTop, metrics, theme)
         drawBarLabels(canvas, reading, barTop, metrics, theme)
     }
@@ -273,7 +329,7 @@ object DashboardRenderer {
         theme: CardTheme,
     ) {
         val label = textPaint(theme.secondary, BAR_LABEL_SIZE, Typeface.SANS_SERIF)
-        val baseline = barTop + BAR_HEIGHT + metrics.labelGapBelowBar + (-label.ascent()).roundToInt()
+        val baseline = barTop + BAR_HEIGHT + metrics.barLabelGap + (-label.ascent()).roundToInt()
         canvas.drawText(CardText.progressLabel(reading), metrics.margin.toFloat(), baseline.toFloat(), label)
         CardText.pageLabel(reading)?.let { page ->
             label.textAlign = Paint.Align.RIGHT

@@ -74,6 +74,7 @@ class MainActivity : Activity() {
     private lateinit var koreaderRadio: RadioButton
     private lateinit var autoRadio: RadioButton
     private lateinit var blackModeSwitch: Switch
+    private lateinit var booxClockSpaceSwitch: Switch
     private lateinit var periodicSwitch: Switch
     private lateinit var statusView: TextView
     private lateinit var previewView: ImageView
@@ -106,6 +107,13 @@ class MainActivity : Activity() {
 
     private val blackModeListener = CompoundButton.OnCheckedChangeListener { _, isChecked ->
         prefs.edit().putBoolean(DashboardGenerator.KEY_BLACK_MODE, isChecked).apply()
+        if (hasStorageAccess()) {
+            rerenderLocal()
+        }
+    }
+
+    private val booxClockSpaceListener = CompoundButton.OnCheckedChangeListener { _, isChecked ->
+        prefs.edit().putBoolean(DashboardGenerator.KEY_BOOX_CLOCK_SPACE, isChecked).apply()
         if (hasStorageAccess()) {
             rerenderLocal()
         }
@@ -238,6 +246,13 @@ class MainActivity : Activity() {
         }
         root.addView(blackModeSwitch, fullWidthParams(topMargin = sectionGap))
 
+        booxClockSpaceSwitch = Switch(this).apply {
+            text = getString(R.string.boox_clock_space_switch)
+            textSize = 16f
+            setTextColor(Color.BLACK)
+        }
+        root.addView(booxClockSpaceSwitch, fullWidthParams(topMargin = sectionGap))
+
         periodicSwitch = Switch(this).apply {
             text = getString(R.string.periodic_refresh_label)
             textSize = 16f
@@ -295,6 +310,10 @@ class MainActivity : Activity() {
         blackModeSwitch.setOnCheckedChangeListener(null)
         blackModeSwitch.isChecked = prefs.getBoolean(DashboardGenerator.KEY_BLACK_MODE, false)
         blackModeSwitch.setOnCheckedChangeListener(blackModeListener)
+
+        booxClockSpaceSwitch.setOnCheckedChangeListener(null)
+        booxClockSpaceSwitch.isChecked = prefs.getBoolean(DashboardGenerator.KEY_BOOX_CLOCK_SPACE, true)
+        booxClockSpaceSwitch.setOnCheckedChangeListener(booxClockSpaceListener)
 
         periodicSwitch.setOnCheckedChangeListener(null)
         periodicSwitch.isChecked = prefs.getBoolean(KEY_PERIODIC_ENABLED, false)

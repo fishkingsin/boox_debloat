@@ -8,10 +8,18 @@ The app matches the current system screen rotation and writes 1264 by 1680 in po
 
 Each render writes four blocks from top to bottom:
 
-- Date header with the current day and date.
+- Top band. When **Reserve space for BOOX clock** is on (default), the app leaves the top 432 px in portrait and 375 px in landscape blank for BOOX's built-in `ImageDream` clock and date overlay, then draws the header rule below it. When **Reserve space for BOOX clock** is off, the app draws its own serif day and date header in the top band.
 - Weather block with the active region label beside `WEATHER`, current temperature, sky condition, and feels-like temperature from Open-Meteo, or `Weather offline` when no forecast is cached.
 - Reading block with the latest book title wrapped to up to three lines, a progress bar, completion percentage, and page count.
 - Footer with the current battery percentage and an `Updated HH:mm` timestamp.
+
+## BOOX native clock overlay
+
+**Reserve space for BOOX clock** is on by default so BOOX's own `ImageDream` digital clock refreshes on screen during Doze without waking **BOOX Lock Dashboard**. To show BOOX's clock in the reserved top band on the Leaf 5:
+
+1. Open **Screensaver** in BOOX Settings and choose the image screensaver pointing at `Pictures/custom_lock.png`.
+2. Turn on the built-in digital clock overlay in **Screensaver** settings.
+3. Set the screensaver refresh interval to 5 minutes, or choose 15 minutes for lower standby battery draw.
 
 ## Reading source
 
@@ -26,7 +34,7 @@ Choose a **Reading source** in **BOOX Lock Dashboard**:
 The app defaults to **Hong Kong (Yuen Long)** (`22.4445`, `114.0222`). You can set the weather location in three ways without GPS or Android location permissions:
 
 - Select a city from the **Region** dropdown. Choosing a preset saves its coordinates, clears the cached forecast, and refreshes the card when storage access is granted.
-- Tap **Detect via network**. The app looks up your approximate city and coordinates over HTTPS via `ipwho.is` with a fallback to `get.geojs.io`, clears the cached forecast, updates the inputs, and refreshes the card.
+- Tap **Detect via network**. The app looks up your approximate city and coordinates over HTTPS via `ipwho.is` with a fallback to `get.geojs.io`, clears the cached forecast, updates the inputs, and refreshes the card when storage access is granted.
 - Enter decimal degrees in **Latitude** (`-90` to `90`) and **Longitude** (`-180` to `180`), then tap **Save location**. Tap **Refresh now** on Wi-Fi to fetch weather for the new coordinates.
 
 ## Refresh triggers
@@ -75,7 +83,7 @@ Complete these steps on the Leaf 5 after `deploy.sh` succeeds:
    Expect `enabled=1` or `enabled=0`. A value of `enabled=3` means BOOX froze the package and Android will drop broadcasts.
 
 3. Open **BOOX Lock Dashboard** on the Leaf 5. If the storage banner appears, tap **Grant storage access** and allow All Files Access.
-4. Pick your **Region** or tap **Detect via network**, choose a **Reading source**, and toggle **Black mode** if desired.
+4. Pick your **Region** or tap **Detect via network**, choose a **Reading source**, and adjust **Black mode** and **Reserve space for BOOX clock** if desired.
 5. Tap **Refresh now**. Confirm the status line updates and the preview card appears.
 6. Tap **Set as BOOX screensaver**. If a toast says BOOX refused the broadcast, open BOOX Screensaver settings and select `Pictures/custom_lock.png` once.
 7. Add the **Lock card refresh** tile from the BOOX notification shade editor, or add it over USB:
