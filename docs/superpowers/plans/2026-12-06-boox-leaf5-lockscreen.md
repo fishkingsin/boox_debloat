@@ -1293,6 +1293,9 @@ local function send_broadcast()
 end
 
 local function progress_of(widget)
+    if widget.percent_finished ~= nil then
+        return widget.percent_finished
+    end
     local footer = widget.footer or (widget.view and widget.view.footer)
     return footer and footer.percent_finished or nil
 end
