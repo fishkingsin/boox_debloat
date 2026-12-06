@@ -1,6 +1,5 @@
 package com.example.booxlockscreen.screensaver
 
-import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import java.io.File
@@ -18,8 +17,6 @@ object BooxScreensaver {
             context.sendBroadcast(intent)
             true
         } catch (e: SecurityException) {
-            false
-        } catch (e: ActivityNotFoundException) {
             false
         }
     }
