@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tile_label">Lock card refresh</string>
+    <string name="app_title">BOOX Lock Dashboard</string>
+    <string name="storage_banner">Storage access is required to read KOReader progress and write the screensaver.</string>
+    <string name="grant_storage_access">Grant storage access</string>
+    <string name="latitude_hint">Latitude</string>
+    <string name="longitude_hint">Longitude</string>
+    <string name="save_location">Save location</string>
+    <string name="refresh_now">Refresh now</string>
+    <string name="set_boox_screensaver">Set as BOOX screensaver</string>
+    <string name="periodic_refresh_label">Refresh every 6 hours on Wi-Fi</string>
+    <string name="invalid_coordinates">Enter numbers for latitude and longitude</string>
+    <string name="location_saved">Location saved</string>
+    <string name="screensaver_registered">BOOX screensaver set to custom_lock.png</string>
+    <string name="screensaver_refused">BOOX refused the broadcast. Select Pictures/custom_lock.png in BOOX Screensaver settings.</string>
+    <string name="grant_storage_first">Grant storage access first</string>
+    <string name="refresh_failed">Refresh failed</string>
+    <string name="preview_description">Lock screen preview</string>
+</resources>
