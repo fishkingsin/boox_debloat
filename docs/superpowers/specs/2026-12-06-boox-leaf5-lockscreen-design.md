@@ -92,21 +92,21 @@ No persistent foreground service runs in the background, and the app stays out o
 
 - Manual refresh from the **Refresh Now** button inside `MainActivity`.
 - Android Quick Settings `TileService` so the user can refresh from the notification shade without opening the app.
-- Explicit broadcast receiver (`RefreshReceiver`) triggered by the KOReader Lua patch. To avoid racing against BOOX's sleep-entry `OnyxDaydreamService` decode, the Lua patch fires on `onCloseDocument` and on debounced `onFlushSettings` checkpoints while reading (at most once every 5 minutes or on a 5 percentage-point jump) so the PNG is already current on disk before the user presses the power button (builder call: avoids the `onSuspend` race). The patch uses KOReader's JNI bridge to call `activity.sendBroadcast` with an explicit component targeting `RefreshReceiver` and `Intent.FLAG_INCLUDE_STOPPED_PACKAGES`.
+- Explicit broadcast receiver (`RefreshReceiver`, declared with `android:exported="true"` in `AndroidManifest.xml`) triggered by the KOReader Lua patch with a minimal payload. To avoid racing against BOOX's sleep-entry `OnyxDaydreamService` decode and to minimize flash I/O during page turns, the Lua patch always fires on `onCloseDocument` and debounces `onFlushSettings` strictly by requiring both at least 300 seconds elapsed and at least a 0.05 (`5%`) change in `percent_finished`. The patch uses KOReader's JNI bridge to call `activity.sendBroadcast` with an explicit component targeting `RefreshReceiver` and `Intent.FLAG_INCLUDE_STOPPED_PACKAGES`. Delivery from KOReader's JNI bridge to a stopped or cached process will be verified on device (`ea9d290`) via `adb logcat`.
 - Optional passive `WorkManager` periodic job, disabled by default and toggleable in the app UI. When enabled, it uses a six-hour interval with `NetworkType.CONNECTED`, respects Doze, and never requests battery whitelist exemption (builder call: disabled by default so out-of-the-box standby overhead is strictly zero).
 
 ### Two-phase render pipeline
 
 Every non-manual trigger runs a two-phase render so the lock screen PNG updates immediately without waiting for the network (builder call: guarantees local progress updates finish in under 150 ms).
 
-1. Read KOReader progress, cached weather, and battery state, then render and atomically write `/storage/emulated/0/Pictures/custom_lock.png`.
-2. After phase 1 succeeds, check whether Wi-Fi (`NetworkCapabilities.TRANSPORT_WIFI`) is connected and the cached weather is older than two hours. Only when both hold, fetch Open-Meteo asynchronously (via `goAsync()` or a one-time `WorkManager` job), update the weather cache, and atomically re-render `custom_lock.png`.
+1. Phase 1 runs locally and synchronously inside a short `goAsync()` window (no network I/O): read KOReader progress, cached weather, and battery state, then render and atomically write `/storage/emulated/0/Pictures/custom_lock.png`.
+2. After Phase 1 succeeds, check whether Wi-Fi transport (`NetworkCapabilities.TRANSPORT_WIFI`) is active and the cached weather is older than two hours. Only when both hold, enqueue a single unique `OneTimeWorkRequest` (`ExistingWorkPolicy.KEEP`, `NetworkType.CONNECTED`) instead of performing HTTP I/O inside `goAsync()`. That one-shot worker fetches Open-Meteo, handles timeouts or missing internet routing cleanly without altering Phase 1's output on failure, updates the weather cache on success, and atomically re-renders `custom_lock.png`.
 
-The manual **Refresh Now** button runs phase 2 first when Wi-Fi is connected so the on-screen preview shows fresh weather immediately.
+The manual **Refresh Now** button runs the network weather fetch first when Wi-Fi is connected so the on-screen preview shows fresh weather immediately.
 
 ### Data sources and caching
 
-**KOReader progress.** Read `/storage/emulated/0/koreader/history.lua` first and extract entry `[1]`'s `["file"]` string. Derive the sidecar folder `<book-path-without-extension>.sdr` and read `metadata.<ext>.lua` inside it. Parse `["percent_finished"]` (falling back to `["last_percent"]`), normalizing values `<= 1.0` by multiplying by `100.0`, `["doc_pages"]` (falling back to `["stats"]["pages"]`), and `["doc_props"]["title"]` (falling back to `["stats"]["title"]`, then the `.sdr` filename stem). Trim whitespace, unescape Lua string escapes and backslash line continuations, and preserve UTF-8 Traditional Chinese titles. If `history.lua` is missing or its entry has no readable sidecar, fall back to a bounded scan of `/storage/emulated/0/Novels`, `/storage/emulated/0/Books`, and root `.sdr` folders (skipping hidden directories and Android system directories) and pick the most recently modified `metadata.*.lua`. When no book is found, render a quiet fallback message.
+**KOReader progress.** Read `/storage/emulated/0/koreader/history.lua` first and walk entries in order starting at `[1]`, extracting each entry's `["file"]` string until one resolves to an existing sidecar folder `<book-path-without-extension>.sdr`. Inside that `.sdr` folder, open `metadata.<ext>.lua` (matching the book's extension such as `.epub`, `.pdf`, `.mobi`, `.cbz`, `.txt`, or `.html`, falling back to the first `metadata.*.lua` in the folder). Parse `["percent_finished"]` (falling back to `["last_percent"]`), normalizing values `<= 1.0` by multiplying by `100.0`, and `["doc_pages"]` (falling back to `["stats"]["pages"]`). Resolve the title with a deterministic fallback chain: `doc_props.title`, then `stats.title`, then the book filename stem stripped of `.sdr` and extension. Trim leading and trailing whitespace, unescape Lua string escapes (`\"`, `\\`, `\n`, and backslash line continuations), and preserve UTF-8 Traditional Chinese titles. If `history.lua` is missing or none of its entries have a readable sidecar, fall back to a strictly bounded scan of `/storage/emulated/0/Novels` (max depth 3), `/storage/emulated/0/Books` (max depth 3), and top-level `/storage/emulated/0/*.sdr` folders (never walking `/Android` or hidden directories) and pick the most recently modified `metadata.*.lua`. When no book is found, render a quiet fallback message.
 
 **Open-Meteo weather.** Store editable latitude and longitude in `SharedPreferences`, defaulting to `22.4445` and `114.0222` (Hong Kong). Store the last successful weather payload and fetch timestamp in `SharedPreferences`. Before making a network request, check two conditions: Wi-Fi transport is active via `ConnectivityManager` (`NetworkCapabilities.TRANSPORT_WIFI`), and either the cached weather is older than two hours or the user explicitly tapped **Refresh Now**. When offline or when the cache is fresh, reuse the cached forecast without opening a socket. When no cached forecast exists and Wi-Fi is unavailable, render `Weather offline`. Use Open-Meteo `current=temperature_2m,apparent_temperature,weather_code,is_day&timezone=auto` with an 8-second connect and read timeout.
 
@@ -148,7 +148,7 @@ Do not display a large `HH:mm` clock in the header because a static PNG freezes 
 +--------------------------------------------------+
 ```
 
-Wrap long book titles cleanly to up to three lines before ellipsizing so Traditional Chinese light-novel titles stay readable instead of truncating mid-phrase on line one. Draw the reading progress bar with a crisp black outline and solid black fill for maximum E-Ink contrast.
+Wrap long book titles cleanly to up to three lines before ellipsizing so Traditional Chinese light-novel titles stay readable instead of truncating mid-phrase on line one. Draw horizontal dividers and the reading progress bar outline and fill with `Paint.ANTI_ALIAS_FLAG` disabled on integer pixel bounds using `#000000` and `#FFFFFF` fills so 1264 by 1680 rules and bars render razor sharp without gray fringe artifacts on E-Ink. Keep anti-aliasing enabled only for text glyphs.
 
 ### Permissions and minimal UI
 
@@ -156,7 +156,7 @@ Request only three permissions in `AndroidManifest.xml`: `INTERNET`, `ACCESS_NET
 
 Keep `MainActivity` to one clean E-Ink-friendly white screen with black controls:
 
-- Storage permission status and button to open All Files Access settings when missing.
+- Explicit All Files Access status read from `Environment.isExternalStorageManager()` and a button that launches `Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION` with `package:<applicationId>` when not granted.
 - Editable latitude and longitude inputs with a Save button.
 - **Refresh Now** button (forces fresh weather when Wi-Fi is connected, re-renders PNG, updates preview).
 - **Set as BOOX Screensaver** button.
