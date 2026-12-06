@@ -686,7 +686,7 @@ private val body = """
     }
     server.start()
     try {
-        val weather = WeatherClient { _, _ -> "http://127.0.0.1:${'$'}{server.address.port}/v1/forecast" }.fetch(1.0, 2.0)
+        val weather = WeatherClient { _, _ -> "http://127.0.0.1:${server.address.port}/v1/forecast" }.fetch(1.0, 2.0)
         assertEquals(19.6, weather.temperatureC, 0.0)
         assertEquals("Overcast", weather.condition)
     } finally {
@@ -702,7 +702,7 @@ private val body = """
     }
     server.start()
     try {
-        val client = WeatherClient { _, _ -> "http://127.0.0.1:${'$'}{server.address.port}/v1/forecast" }
+        val client = WeatherClient { _, _ -> "http://127.0.0.1:${server.address.port}/v1/forecast" }
         assertThrows(IOException::class.java) { client.fetch(1.0, 2.0) }
     } finally {
         server.stop(0)
