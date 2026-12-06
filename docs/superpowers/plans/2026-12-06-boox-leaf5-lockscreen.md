@@ -317,9 +317,9 @@ private val history = """
 
 @Test fun parsesNestedHistoryTableWithIntegerKeys() {
     val table = LuaParser.parse(history)
-    assertEquals("/storage/emulated/0/塵埃記.epub", table.get("1")!!.string("file"))
-    assertEquals(1795745590.0, table.get("1")!!.number("time")!!, 0.0)
-    assertTrue(table.get("3")!!.string("file")!!.endsWith(".html"))
+    assertEquals("/storage/emulated/0/塵埃記.epub", (table.get("1") as LuaValue.Table).string("file"))
+    assertEquals(1795745590.0, (table.get("1") as LuaValue.Table).number("time")!!, 0.0)
+    assertTrue((table.get("3") as LuaValue.Table).string("file")!!.endsWith(".html"))
     assertTrue(table.get("2") == null)
 }
 
@@ -902,7 +902,7 @@ object BooxScreensaver {
 @Test fun createsTheTargetOnFirstUse() {
     val target = File(tmp.root, "a/b/custom_lock.png")
     ScreensaverFile.writeAtomically(target) { it.write(ByteArray(16)) }
-    assertEquals(16, target.length())
+    assertEquals(16L, target.length())
 }
 ```
 
