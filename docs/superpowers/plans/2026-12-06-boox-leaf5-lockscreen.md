@@ -340,7 +340,7 @@ private val history = """
 @Test fun decodesLuaPercentQEscapes() {
     val source = """
         return {
-            ["t"] = "a\"b\\c\n\226\158\170\
+            ["t"] = "a\"b\\c\n\226\152\133\
     d",
         }
     """.trimIndent()
@@ -391,7 +391,7 @@ private val metadata = LuaParser.parse("""
 @Test fun metadataNormalizesFractionsAndClamps() {
     assertEquals(80.188679245283, KoreaderLua.metadata(metadata, "x").percentFinished!!, 1e-9)
     assertEquals(100.0, KoreaderLua.metadata(LuaParser.parse("""{ ["percent_finished"] = 1.0 }"""), "x").percentFinished!!, 0.0)
-    assertEquals(100.0, KoreaderLua.metadata(LuaParser.parse("""{ ["percent_finished"] = 1.5 }"""), "x").percentFinished!!, 0.0)
+    assertEquals(100.0, KoreaderLua.metadata(LuaParser.parse("""{ ["percent_finished"] = 150 }"""), "x").percentFinished!!, 0.0)
     assertEquals(0.0, KoreaderLua.metadata(LuaParser.parse("""{ ["percent_finished"] = 0 }"""), "x").percentFinished!!, 0.0)
 }
 
@@ -445,13 +445,15 @@ package com.example.booxlockscreen.data
 data class ReadingProgress(val title: String, val percent: Int?, val totalPages: Int?)
 
 object KoreaderProgress {
-    /** [bookPath] minus its last suffix, plus ".sdr", then the legacy "[bookPath].sdr". */
+    /** [bookPath] up to its last dot, plus ".sdr", then "[bookPath].sdr" when that differs. */
     fun sidecarDirs(bookPath: String): List<String>
 
     /** [root] is /storage/emulated/0. Returns null when no readable sidecar exists. */
     fun resolve(root: File): ReadingProgress?
 }
 ```
+
+The first directory is everything before the last `.` in the whole path, plus `.sdr`, or the whole path plus `.sdr` when there is no dot. That is KOReader's own rule, `doc_path:match("(.*)%.") or doc_path`. The legacy directory is `[bookPath].sdr`, added only when it differs from the first.
 
 `resolve` follows this order and returns the first hit:
 
@@ -491,12 +493,13 @@ private fun history() = HISTORY.replace("${'$'}ROOT", root.root.absolutePath)
     assertEquals(481, progress.totalPages)
 }
 
-@Test fun sidecarDirsStripsOnlyTheLastSuffix() {
+@Test fun sidecarDirsStripsFromTheLastDotLikeKoreader() {
     assertEquals(
         listOf("/a/b/book.sdr", "/a/b/book.epub.sdr"),
         KoreaderProgress.sidecarDirs("/a/b/book.epub"),
     )
-    assertEquals(listOf("/a/b.noext.sdr", "/a/b.noext.sdr"), KoreaderProgress.sidecarDirs("/a/b.noext"))
+    assertEquals(listOf("/a/b.sdr", "/a/b.noext.sdr"), KoreaderProgress.sidecarDirs("/a/b.noext"))
+    assertEquals(listOf("/ab/book.sdr"), KoreaderProgress.sidecarDirs("/ab/book"))
 }
 
 @Test fun readsTheLegacySidecarFolderThatKeepsTheExtension() {
@@ -509,7 +512,7 @@ private fun history() = HISTORY.replace("${'$'}ROOT", root.root.absolutePath)
 The legacy folder holds `metadata.epub.lua` with the `SIDECAR` body, so the sidecar title wins over the fallback.
 
 ```kotlin
-@Test fun fullPercentAndZeroPercentAreKnownValues() {
+@Test fun fullPercentIsAKnownValue() {
     write("koreader/history.lua", history())
     write("塵埃記.sdr/metadata.epub.lua", """return { ["percent_finished"] = 1.0, ["doc_pages"] = 10 }""")
     val progress = KoreaderProgress.resolve(root.root)!!
@@ -517,7 +520,7 @@ The legacy folder holds `metadata.epub.lua` with the `SIDECAR` body, so the side
     assertEquals(10, progress.totalPages)
 }
 
-@Test fun usesTheBookFileNameWhenBothTitlesAreBlank() {
+@Test fun usesTheBookFileNameWhenTheTitleIsBlank() {
     write("koreader/history.lua", history())
     write("塵埃記.sdr/metadata.epub.lua", SIDECAR.replace(" 塵埃記 ", "   "))
     assertEquals("塵埃記", KoreaderProgress.resolve(root.root)!!.title)
@@ -648,9 +651,9 @@ private val body = """
 
 @Test fun needsFetchRequiresWifiAndAStaleOrAbsentCache() {
     val now = 10_000_000L
-    val stale = now - Weather.STALE_AFTER_MS
+    val stale = now - 7_200_000L
     assertTrue(Weather.needsFetch(null, now, wifiActive = true))
-    assertFalse(Weather.needsFetch(now - 1_000L, now, wifiActive = true))
+    assertFalse(Weather.needsFetch(now - 7_199_999L, now, wifiActive = true))
     assertTrue(Weather.needsFetch(stale, now, wifiActive = true))
     assertFalse(Weather.needsFetch(stale, now, wifiActive = false))
 }
@@ -780,7 +783,7 @@ private val instant = ZonedDateTime.parse("2026-12-06T09:05:00Z").toInstant().to
 }
 
 @Test fun weatherDetailMarksCachedWeatherOlderThanTwoHours() {
-    assertEquals("Feels 19°C", CardText.weatherDetail(weather, renderedAt = Weather.STALE_AFTER_MS - 1L))
+    assertEquals("Feels 19°C", CardText.weatherDetail(weather, renderedAt = 7_199_999L))
     assertEquals("Feels 19°C  •  3 h old", CardText.weatherDetail(weather, renderedAt = 3L * 3_600_000L))
     val bare = weather.copy(feelsLikeC = null)
     assertEquals("3 h old", CardText.weatherDetail(bare, renderedAt = 3L * 3_600_000L))
