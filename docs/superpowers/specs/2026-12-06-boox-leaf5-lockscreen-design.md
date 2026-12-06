@@ -30,15 +30,17 @@ Anti-goals define outcomes that count as failure even when the app compiles.
 
 ## Device constraints verified on the Leaf 5
 
-Direct inspection of the connected Leaf 5 (`ea9d290`), `/system/fonts/`, `/system/etc/fonts.xml`, `dumpsys package org.koreader.launcher`, and `com.onyx` (`kcb-release.apk`, firmware `4.3.1`, Android 13 SDK 33) established seven constraints.
+Direct inspection of the connected Leaf 5 (`ea9d290`), `/system/fonts/`, `/system/etc/fonts.xml`, `dumpsys package org.koreader.launcher`, and `com.onyx` (`kcb-release.apk`, firmware `4.3.1`, Android 13 SDK 33) established nine constraints.
 
 - Display geometry is `1264x1680` portrait at 300 dpi, with Traditional Chinese (`zh_TW`) locale.
 - System CJK fonts include both `/system/fonts/NotoSansCJK-Regular.ttc` and `/system/fonts/NotoSerifCJK-Regular.ttc` mapped to `zh-Hant` (index 3, with `NotoSerifCJK` set as `fallbackFor="serif"`), plus `OnyxCustomFont-ZH-Regular.otf`. Built-in `Typeface.SERIF` and `Typeface.SANS_SERIF` render Traditional Chinese without bundling fonts.
-- BOOX App Freeze disables idle packages with `COMPONENT_ENABLED_STATE_DISABLED_USER` (`enabled=3`, `stopped=true`, verified on `org.koreader.launcher`). A disabled package cannot receive Android broadcasts or run a Quick Settings tile. The lock screen app therefore must be unfrozen in BOOX App Optimization, while staying **out** of the Android Doze whitelist and running zero persistent services or scheduled timers so Android's cached-app freezer stops it whenever idle.
+- The package state of `org.koreader.launcher` on 2026-12-06 was `enabled=3` (`COMPONENT_ENABLED_STATE_DISABLED_USER`) with `stopped=true`, one day after KOReader last wrote its settings. KOReader appears in none of the debloat scripts in this repository, so BOOX auto-freeze is the inferred actor. Measured: the package state. Inferred: the cause. A disabled package cannot receive Android broadcasts or run a Quick Settings tile. The lock screen app therefore must be unfrozen in BOOX App Optimization, while staying **out** of the Android Doze whitelist and running zero persistent services or scheduled timers so Android's cached-app freezer stops it whenever idle.
 - `DreamConstants.STANDBY_IMAGE_DIR_PATH` is `/storage/emulated/0/Pictures/`. When BOOX sets a fixed screensaver from another folder, `SetAsFixedImageScreensaverAction` copies the file once into `/storage/emulated/0/Pictures/<filename>` and reads that copy thereafter. Writing directly to `/storage/emulated/0/Pictures/custom_lock.png` ensures `ImageDream` decodes the updated file from disk on every sleep.
 - `GetValidDreamImageRequest` checks that the screensaver file exists and has a size greater than zero before sleep. If the file is missing or zero bytes, BOOX calls `DreamUtils.removeCarouselImage` and removes it from the active screensaver selection. Atomic write via a temporary file in the same directory followed by rename prevents this failure.
 - `ScreensaverReceiver` listens to broadcast `onyx.action.SCREENSAVER` with integer extra `type = 16`, string extra `file = "/storage/emulated/0/Pictures/custom_lock.png"`, and boolean extra `show_result_hint = false`, calling `setAsFixedScreensaver`.
-- KOReader (`org.koreader.launcher`) stores reading history in `/storage/emulated/0/koreader/history.lua` as 1-indexed nested tables and book metadata in `<book-stem>.sdr/metadata.<ext>.lua`. KOReader's Android runtime exposes `JNI:context(android.app.activity.vm, ...)` to Lua user patches in `/storage/emulated/0/koreader/patches/`.
+- KOReader `v2026.07.1` (`org.koreader.launcher`) loads user patches from `/storage/emulated/0/koreader/patches/*.lua` in natural sort order. The prefix `2-` runs at the `late` priority, after `UIManager` is ready. A patch that raises an error is logged and skipped. Patches are skipped on the F-Droid flavor. The installed APK's dex holds no `fdroid` string (inferred: not F-Droid).
+- KOReader reads reading history from `/storage/emulated/0/koreader/history.lua` as 1-indexed nested tables. With the default `document_metadata_folder` setting of `doc`, it writes book metadata to `<book path minus its last suffix>.sdr/metadata.<ext>.lua`, next to the book (measured on this device). The other settings place sidecars under `/storage/emulated/0/koreader/docsettings` and `/storage/emulated/0/koreader/hashdocsettings`. `ReaderUI:saveSettings()` is the only flush point for a sidecar. `ReaderUI:onFlushSettings()` calls it for the explicit flush gesture and for suspend, and closing a book runs it too, because `UIManager:close()` sends `FlushSettings` to the closing reader. Page turns never call it. `ReaderFooter.percent_finished` holds live progress as a `0.0` to `1.0` fraction, and `readerpaging` and `readerrolling` save it as `percent_finished` without the statistics plugin.
+- KOReader's `android` Lua module exports `android.jni` (the `JNI:context` helper) and `android.app.activity.clazz` (the Activity object), so a patch can call `Activity.sendBroadcast(Intent)` through JNI. Integer arguments to variadic JNI calls need `ffi.new('int32_t', value)`.
 
 Verified on-device `history.lua` format:
 
@@ -66,7 +68,7 @@ Verified on-device `metadata.epub.lua` fields:
 	},
 ```
 
-In this schema, `percent_finished` is a `0.0` to `1.0` fraction (multiply values `<= 1.0` by `100.0` and clamp to `0..100`), titles may include leading or trailing spaces, and multi-line Lua string values may end lines with a backslash continuation.
+In this schema, `percent_finished` is a `0.0` to `1.0` fraction (multiply values `<= 1.0` by `100.0` and clamp to `0..100`), titles may include leading or trailing spaces, and KOReader writes strings with Lua `%q` escaping: `\"`, `\\`, a backslash before a real newline, and decimal `\ddd` byte escapes.
 
 ## Approaches considered
 
@@ -84,7 +86,7 @@ For the calendar block, because `com.google.android.syncadapters.calendar` is di
 
 ### Project layout
 
-The Android app lives in `boox-lockscreen/` inside this repository as a standalone Gradle Kotlin project targeting `compileSdk 35`, `targetSdk 35`, and `minSdk 26`. The KOReader user patch source lives in `boox-lockscreen/koreader/2-boox-lockscreen.lua` and deploys to `/storage/emulated/0/koreader/patches/2-boox-lockscreen.lua`.
+The Android app lives in `boox-lockscreen/` inside this repository as a standalone Gradle Kotlin project targeting `compileSdk 35`, `targetSdk 35`, and `minSdk 26`. The KOReader user patch source lives in `boox-lockscreen/koreader/2-boox-lockscreen.lua` and deploys to `/storage/emulated/0/koreader/patches/2-boox-lockscreen.lua`. `boox-lockscreen/scripts/deploy.sh` builds the APK, installs it, grants All Files Access through `appops`, and pushes the patch.
 
 ### Refresh triggers
 
@@ -92,7 +94,11 @@ No persistent foreground service runs in the background, and the app stays out o
 
 - Manual refresh from the **Refresh Now** button inside `MainActivity`.
 - Android Quick Settings `TileService` so the user can refresh from the notification shade without opening the app.
-- Explicit broadcast receiver (`RefreshReceiver`, declared with `android:exported="true"` in `AndroidManifest.xml`) triggered by the KOReader Lua patch with a minimal payload. To avoid racing against BOOX's sleep-entry `OnyxDaydreamService` decode and to minimize flash I/O during page turns, the Lua patch always fires on `onCloseDocument` and debounces `onFlushSettings` strictly by requiring both at least 300 seconds elapsed and at least a 0.05 (`5%`) change in `percent_finished`. The patch uses KOReader's JNI bridge to call `activity.sendBroadcast` with an explicit component targeting `RefreshReceiver` and `Intent.FLAG_INCLUDE_STOPPED_PACKAGES`. Delivery from KOReader's JNI bridge to a stopped or cached process will be verified on device (`ea9d290`) via `adb logcat`.
+- Explicit broadcast receiver (`RefreshReceiver`, declared with `android:exported="true"` in `AndroidManifest.xml`, action `com.example.booxlockscreen.action.REFRESH`) triggered by the KOReader Lua patch with an empty payload. The patch wraps `ReaderUI.onFlushSettings`, `ReaderFooter.onPageUpdate`, and `ReaderFooter.onPosUpdate` and sends after the original returns, so the sidecar is already flushed:
+  - `ReaderUI.onFlushSettings` sends unless the last send was under 60 seconds ago. Closing a book also runs it, so `onClose` needs no hook of its own. This covers the suspend flush, which races the BOOX sleep decode.
+  - `ReaderFooter.onPageUpdate` and `ReaderFooter.onPosUpdate` send only when at least 300 seconds passed since the last send and `percent_finished` moved at least 0.05. Page turns are the frequent event, so the strict debounce lives here, and the check reads memory only (builder call: the earlier plan to debounce `onFlushSettings` rested on the belief that it fires on page turns, which the KOReader source disproves).
+
+  The patch builds an explicit `Intent` with `setClassName` and `addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES)` and calls `Activity.sendBroadcast` through `android.jni` inside `pcall`. Delivery from KOReader to a stopped or cached process will be verified on device (`ea9d290`) via `adb logcat`.
 - Optional passive `WorkManager` periodic job, disabled by default and toggleable in the app UI. When enabled, it uses a six-hour interval with `NetworkType.CONNECTED`, respects Doze, and never requests battery whitelist exemption (builder call: disabled by default so out-of-the-box standby overhead is strictly zero).
 
 ### Two-phase render pipeline
@@ -167,7 +173,7 @@ Keep `MainActivity` to one clean E-Ink-friendly white screen with black controls
 
 The following implementation details belong to the builder during planning and execution.
 
-- Exact Gradle, Android Gradle Plugin, and Kotlin versions compatible with the local JDK 17/21/25 and Android SDK 35 installation.
-- Internal Kotlin package structure, pure-function separation for Lua parsing, weather JSON parsing, and layout calculation, and JUnit unit test coverage.
+- None for the toolchain. The plan pins AGP 8.13.2, Gradle 8.13, Kotlin 2.2.10, and JDK 21, which are all cached on the Mac, with Android SDK 35.
 - Exact font sizes, line spacing, padding, and multi-line `StaticLayout` title wrapping tuned on the real `1264x1680` PNG.
+- Whether the BOOX SystemUI panel accepts a third-party Quick Settings tile. The plan drops the tile if it does not.
 - Verifying on the connected Leaf 5 (`ea9d290`) that `onyx.action.SCREENSAVER`, the KOReader Lua JNI broadcast patch, and `OnyxDaydreamService` reload behavior work end-to-end without violating the Doze whitelist.
