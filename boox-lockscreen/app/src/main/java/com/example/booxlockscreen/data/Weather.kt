@@ -78,16 +78,36 @@ class WeatherCache(context: Context) {
     private val prefs = context.getSharedPreferences("weather", Context.MODE_PRIVATE)
 
     fun get(): CurrentWeather? {
-        val body = prefs.getString("body", null) ?: return null
-        val fetchedAt = prefs.getLong("fetched_at", -1L)
-        return try {
-            Weather.parse(body, fetchedAt)
-        } catch (_: IOException) {
-            null
-        }
+        val temperature = prefs.getString("temperature_c", null)
+            ?.toDoubleOrNull()
+            ?.takeIf { it.isFinite() }
+            ?: return null
+        val condition = prefs.getString("condition", null) ?: return null
+        val fetchedAt = prefs.getLong("fetched_at", -1L).takeIf { it >= 0L } ?: return null
+        val feelsLike = prefs.getString("feels_like_c", null)
+            ?.toDoubleOrNull()
+            ?.takeIf { it.isFinite() }
+        val isDay = prefs.getBoolean("is_day", true)
+        return CurrentWeather(
+            temperatureC = temperature,
+            feelsLikeC = feelsLike,
+            condition = condition,
+            isDay = isDay,
+            fetchedAt = fetchedAt,
+        )
     }
 
-    fun put(weather: CurrentWeather, body: String) {
-        prefs.edit().putString("body", body).putLong("fetched_at", weather.fetchedAt).apply()
+    fun put(weather: CurrentWeather) {
+        val editor = prefs.edit()
+            .putString("temperature_c", weather.temperatureC.toString())
+            .putString("condition", weather.condition)
+            .putBoolean("is_day", weather.isDay)
+            .putLong("fetched_at", weather.fetchedAt)
+        if (weather.feelsLikeC != null) {
+            editor.putString("feels_like_c", weather.feelsLikeC.toString())
+        } else {
+            editor.remove("feels_like_c")
+        }
+        editor.apply()
     }
 }
