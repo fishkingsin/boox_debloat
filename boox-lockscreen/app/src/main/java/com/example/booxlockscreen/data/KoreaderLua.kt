@@ -5,19 +5,16 @@ data class HistoryEntry(val time: Long, val file: String)
 data class BookMetadata(val title: String, val percentFinished: Double?, val totalPages: Int?)
 
 object KoreaderLua {
-    fun history(history: LuaValue.Table): List<HistoryEntry> {
-        val entries = ArrayList<HistoryEntry>()
-        var index = 1
-        while (true) {
-            val table = history.get(index.toString()) as? LuaValue.Table ?: break
-            val file = table.string("file")
-            if (file != null) {
-                entries.add(HistoryEntry(table.number("time")?.toLong() ?: 0L, file))
+    fun history(history: LuaValue.Table): List<HistoryEntry> =
+        history.entries
+            .mapNotNull { (key, value) ->
+                val index = key.toIntOrNull()?.takeIf { it > 0 } ?: return@mapNotNull null
+                val table = value as? LuaValue.Table ?: return@mapNotNull null
+                val file = table.string("file") ?: return@mapNotNull null
+                index to HistoryEntry(table.number("time")?.toLong() ?: 0L, file)
             }
-            index++
-        }
-        return entries
-    }
+            .sortedBy { it.first }
+            .map { it.second }
 
     fun metadata(metadata: LuaValue.Table, fallbackTitle: String): BookMetadata = BookMetadata(
         title = title(metadata, fallbackTitle),

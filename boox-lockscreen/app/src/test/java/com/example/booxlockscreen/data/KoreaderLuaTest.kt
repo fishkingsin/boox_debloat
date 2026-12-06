@@ -18,14 +18,14 @@ class KoreaderLuaTest {
     @Test fun historyReturnsEntriesInNumericOrderWithTimeAndFile() {
         val table = LuaParser.parse("""
             return {
-                [2] = { ["time"] = 6, ["file"] = "/b.epub" },
+                [5] = { ["time"] = 6, ["file"] = "/b.epub" },
                 [1] = { ["time"] = 5 },
                 [3] = { ["file"] = "/c.epub", ["time"] = 7 },
             }
         """.trimIndent())
         val entries = KoreaderLua.history(table)
-        assertEquals(listOf("/b.epub", "/c.epub"), entries.map { it.file })
-        assertEquals(listOf(6L, 7L), entries.map { it.time })
+        assertEquals(listOf("/c.epub", "/b.epub"), entries.map { it.file })
+        assertEquals(listOf(7L, 6L), entries.map { it.time })
     }
 
     @Test fun metadataPrefersDocPropsThenStatsThenFallback() {

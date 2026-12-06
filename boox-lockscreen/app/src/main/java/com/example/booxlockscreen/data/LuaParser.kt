@@ -220,8 +220,13 @@ private class Parser(private val source: String) {
         return i < source.length && source[i] == '['
     }
 
-    private fun isValueKeyword(): Boolean =
-        source.startsWith("true", pos) || source.startsWith("false", pos) || source.startsWith("nil", pos)
+    private fun isValueKeyword(): Boolean = isKeyword("true") || isKeyword("false") || isKeyword("nil")
+
+    private fun isKeyword(word: String): Boolean {
+        if (!source.startsWith(word, pos)) return false
+        val after = pos + word.length
+        return after >= source.length || !isIdentifierChar(source[after])
+    }
 
     private fun skipTrivia() {
         while (pos < source.length) {

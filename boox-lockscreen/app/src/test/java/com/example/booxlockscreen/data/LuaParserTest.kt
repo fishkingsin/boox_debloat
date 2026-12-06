@@ -43,6 +43,10 @@ class LuaParserTest {
         assertEquals("a", table.string("title"))
     }
 
+    @Test fun bareIdentifierMayStartWithAKeyword() {
+        assertEquals(1.0, LuaParser.parse("""{ truevalue = 1 }""").number("truevalue")!!, 0.0)
+    }
+
     @Test fun decodesLuaPercentQEscapes() {
         val source = """
             return {
